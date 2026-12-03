@@ -8,6 +8,8 @@ interface ButtonProps {
   size?: "md" | "sm";
   /** A path inside the app. Renders a router link. */
   to?: string;
+  /** Extra router state for a `to` link, such as where its Back control should return. */
+  state?: unknown;
   /** A full page address such as /auth/login. Renders a plain link. */
   href?: string;
   type?: "button" | "submit";
@@ -23,6 +25,7 @@ export function Button({
   variant = "primary",
   size = "md",
   to,
+  state,
   href,
   type = "button",
   onClick,
@@ -34,7 +37,7 @@ export function Button({
   const classes = `button button--${variant}${size === "sm" ? " button--sm" : ""} ${className}`.trim();
   if (to) {
     return (
-      <Link className={classes} to={to} {...aria}>
+      <Link className={classes} to={to} state={state} {...aria}>
         {children}
       </Link>
     );

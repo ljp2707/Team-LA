@@ -154,7 +154,9 @@ export function ProjectDetail() {
               <Button variant="outline" onClick={() => setOpen("move")}>
                 Move Day 1
               </Button>
-              <Button onClick={() => setOpen("oneoff")}>Add task</Button>
+              <Button variant="outline" onClick={() => setOpen("oneoff")}>
+                Add task
+              </Button>
             </>
           ) : p.can_manage && p.closed ? (
             <>
@@ -344,7 +346,7 @@ export function ProjectDetail() {
                     {link.can_remove && link.id && (
                       <button
                         type="button"
-                        className="text-button"
+                        className="text-button text-button--danger"
                         aria-label={`Remove ${link.title}`}
                         onClick={() =>
                           void removeLink(link.id!)

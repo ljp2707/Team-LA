@@ -88,10 +88,17 @@ export function UndoBanner({
   );
 }
 
-export function BackLink({ to, children }: { to: string; children: ReactNode }) {
+/**
+ * A "Back" control above a page title. It shows an arrow and "Back"; screen
+ * readers also hear where it goes, such as "Back to My Tasks".
+ */
+export function BackLink({ to, label }: { to: string; label: string }) {
   return (
-    <Link className="back-link" to={to}>
-      {children}
+    <Link className="back-link" to={to} aria-label={`Back to ${label}`}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M8.5 3 4.5 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      Back
     </Link>
   );
 }

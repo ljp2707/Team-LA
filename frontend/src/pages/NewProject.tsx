@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   createProject,
   createSite,
@@ -16,6 +16,7 @@ import { listPeople, listRoles } from "../api/users";
 import { checkDetails, ProjectFields } from "../components/ProjectFields";
 import type { DetailsDraft } from "../components/ProjectFields";
 import { SectionLabel } from "../components/ui/Bits";
+import { Tag } from "../components/ui/Tag";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Segmented } from "../components/ui/Chips";
@@ -54,6 +55,8 @@ export function NewProject() {
   const toast = useToast();
   const [params] = useSearchParams();
   const fromParam = params.get("from");
+  // Opened from the Archive page: Back returns there instead of the Dashboard.
+  const fromArchive = (useLocation().state as { back?: string } | null)?.back === "archive";
 
   const [source, setSource] = useState<Source>(fromParam ? "past" : "template");
   const [templateId, setTemplateId] = useState<string | null>(null);
@@ -205,13 +208,13 @@ export function NewProject() {
   }));
 
   return (
-    <div className="page">
+    <div className="page page--fill">
       <PageHeader
-        back={{ to: "/dashboard", label: "Back to dashboard" }}
+        back={fromArchive ? { to: "/archive", label: "Archive" } : { to: "/dashboard", label: "Dashboard" }}
         title="Start a program"
       />
 
-      <div className="two-col two-col--even">
+      <div className="two-col two-col--even two-col--scroll">
         <Card>
           <form
             id="new-project"
@@ -254,9 +257,9 @@ export function NewProject() {
                   </label>
                 ))}
                 {(templates.data?.templates.length ?? 0) > 0 && (
-                  <button type="button" className="text-button" onClick={() => setDialog("template")}>
+                  <Button variant="outline" size="sm" className="self-start" onClick={() => setDialog("template")}>
                     + Add a template
-                  </button>
+                  </Button>
                 )}
               </fieldset>
             ) : past.error ? (
@@ -398,7 +401,7 @@ export function NewProject() {
                         </label>
                         <select
                           id={`owner-${task.key}`}
-                          className="input select select--pill"
+                          className={`input select select--pill${!task.override && !task.user ? " is-empty" : ""}`}
                           value={task.override ?? ""}
                           onChange={(e) => setOverrides({ ...overrides, [task.key]: e.target.value || null })}
                         >
@@ -417,21 +420,32 @@ export function NewProject() {
                 })}
               </ul>
               {hiddenCount > 0 && (
-                <p className="muted small">
-                  and {hiddenCount} more {hiddenCount === 1 ? "task" : "tasks"}
-                  {preview.last_task ? ` through ${preview.last_task.name}${dayOne ? ` on ${preview.last_task.due_text}` : ""}` : ""}.{" "}
-                  <button type="button" className="text-button" onClick={() => setShowAll(true)}>
+                <div className="list-more">
+                  <p className="muted small">
+                    and {hiddenCount} more {hiddenCount === 1 ? "task" : "tasks"}
+                    {preview.last_task ? ` through ${preview.last_task.name}${dayOne ? ` on ${preview.last_task.due_text}` : ""}` : ""}.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>
                     Show all
-                  </button>
-                </p>
+                  </Button>
+                </div>
+              )}
+              {showAll && preview.tasks.length > preview.first && (
+                <div className="list-more">
+                  <Button variant="outline" size="sm" onClick={() => setShowAll(false)}>
+                    Show less
+                  </Button>
+                </div>
               )}
               {oneOffs.length > 0 && (
-                <p className="muted small">
-                  {oneOffs.length} added {oneOffs.length === 1 ? "task" : "tasks"}.{" "}
-                  <button type="button" className="text-button" onClick={() => setOneOffs([])}>
+                <div className="list-more" role="status">
+                  <Tag tone="progress">
+                    {oneOffs.length} added {oneOffs.length === 1 ? "task" : "tasks"}
+                  </Tag>
+                  <Button variant="danger" size="sm" onClick={() => setOneOffs([])}>
                     Remove added tasks
-                  </button>
-                </p>
+                  </Button>
+                </div>
               )}
             </>
           )}

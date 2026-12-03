@@ -571,7 +571,7 @@ function RolesDialog({ open, onClose, onChanged }: { open: boolean; onClose: () 
         }}
       >
         <TextInput label="New role" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-        <Button type="submit" variant="outline">
+        <Button type="submit">
           Add role
         </Button>
       </form>
