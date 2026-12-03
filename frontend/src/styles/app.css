@@ -1124,6 +1124,23 @@ button.row-title:hover {
   overflow-wrap: anywhere;
 }
 
+/* The program's own name, under the site on a card and in the program page header. */
+.project-card-name {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.project-card-name + .muted {
+  margin-top: 0;
+}
+
+.page-header-name {
+  color: var(--color-ink);
+}
+
 .project-card-day {
   display: flex;
   flex-direction: column;
@@ -1500,6 +1517,38 @@ button.row-title:hover {
   }
 }
 
+
+/* Start a program: the Create program button sits in its own bar under both
+   boxes, since it creates the whole program, not a task. */
+.create-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.create-bar-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.create-bar-text p {
+  margin: 0;
+}
+
+.create-bar-text strong {
+  color: var(--color-ink);
+}
+
+.create-bar .button {
+  min-width: 220px;
+}
 
 /* "A template / A past program" ends after its buttons instead of filling the row. */
 .form > .segmented,
@@ -2082,6 +2131,49 @@ button.row-title:hover {
 .toolbar-filters > .inline-select:nth-child(3) .input {
   min-width: 138.1px;
 }
+
+/* Filter and Sort look different at a glance: filters carry a funnel, sort
+   controls carry up and down arrows. Drawn in CSS and hidden from screen
+   readers, which already hear "Program type", "Sort" and so on. The chip groups
+   grow by the icon's width, so their buttons keep their size. */
+.toolbar .inline-select > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.toolbar .inline-select > span::before,
+.toolbar .chips[aria-label="Sort"]::before,
+.toolbar .chips[aria-label="Show"]::before {
+  content: "";
+  flex: none;
+  width: 13px;
+  height: 13px;
+  background-color: var(--color-muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.toolbar .inline-select--sort > span::before,
+.toolbar .chips[aria-label="Sort"]::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.toolbar .chips[aria-label="Sort"]::before,
+.toolbar .chips[aria-label="Show"]::before {
+  align-self: center;
+  margin: 0 4px;
+}
+
+.toolbar-filters > .chips[aria-label="Sort"] {
+  width: 270px;
+}
+
+.toolbar--wrap > .chips[aria-label="Show"] {
+  width: 286px;
+}
+
 
 /* Dashboard and My Tasks: the search box has one fixed size on both pages
    (277.4px, its size on My Tasks in a 1440px-wide window) instead of filling the

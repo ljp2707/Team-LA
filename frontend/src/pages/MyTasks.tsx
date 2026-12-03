@@ -169,7 +169,7 @@ export function MyTasks() {
             </select>
           </label>
         )}
-        <label className="inline-select">
+        <label className="inline-select inline-select--sort">
           <span>Sort by</span>
           <select className="input select" value={sort} onChange={(event) => setParam("sort", event.target.value, "due")}>
             {SORTS.map((s) => (

@@ -450,20 +450,36 @@ export function NewProject() {
             </>
           )}
 
+          <div className="card-actions">
+            <Button variant="outline" onClick={() => setDialog("oneoff")}>
+              Add task
+            </Button>
+          </div>
+        </Card>
+      </div>
+
+      {/* Creates the whole program (details and task list), so it sits under both boxes. */}
+      <div className="create-bar">
+        <div className="create-bar-text">
+          <p className="muted small">
+            Creates the whole program
+            {details.name.trim() ? (
+              <>
+                : <strong>{details.name.trim()}</strong>
+                {preview ? "," : ""}
+              </>
+            ) : null}
+            {preview ? ` with all ${preview.tasks.length} ${preview.tasks.length === 1 ? "task" : "tasks"}` : ""}.
+          </p>
           {formError && (
             <p className="field-error" role="alert">
               {formError}
             </p>
           )}
-          <div className="card-actions card-actions--split">
-            <Button variant="outline" onClick={() => setDialog("oneoff")}>
-              Add task
-            </Button>
-            <Button type="submit" form="new-project" disabled={busy || !preview}>
-              {busy ? "Creating" : "Create program"}
-            </Button>
-          </div>
-        </Card>
+        </div>
+        <Button type="submit" form="new-project" disabled={busy || !preview}>
+          {busy ? "Creating" : "Create program"}
+        </Button>
       </div>
 
       <OneOffDraftDialog
