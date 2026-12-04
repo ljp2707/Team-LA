@@ -138,6 +138,13 @@ export function ProjectDetail() {
         title={p.site || p.name}
         description={
           <>
+            {/* The program's own name (such as "SeaTac"). The title is the site. */}
+            {p.site && p.name && (
+              <>
+                <strong className="page-header-name">{p.name}</strong>
+                {subtitle && " · "}
+              </>
+            )}
             {subtitle}
             {p.closed && (
               <>
