@@ -95,7 +95,7 @@ export function Archive() {
                 <h2 className="archive-title">{detail.data.site || detail.data.name}</h2>
                 <p className="muted">{detail.data.subtitle}</p>
                 <div className="card-actions">
-                  <Button to={`/projects/new?from=${detail.data.id}`} state={{ back: "archive" }}>Start a new program from this</Button>
+                  <Button to={`/projects/new?from=${detail.data.id}`}>Start a new program from this</Button>
                 </div>
                 <div className="stat-row-plain">
                   <StatTile value={detail.data.counts.tasks} label="tasks" />

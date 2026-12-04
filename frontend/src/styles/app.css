@@ -290,26 +290,18 @@
   overflow-wrap: anywhere;
 }
 
-/* Back: a small neutral pill with an arrow, styled like the outline buttons. */
 .back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 32px;
+  display: inline-block;
   margin-bottom: var(--space-2);
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  box-shadow: inset 0 0 0 1.5px var(--color-divider);
-  color: var(--color-ink);
+  color: var(--color-primary);
   font-size: 14px;
   font-weight: 700;
   text-decoration: none;
-  transition: background-color 0.15s ease;
 }
 
 .back-link:hover {
-  background: var(--color-hover-tint);
+  color: var(--color-primary-hover);
+  text-decoration: underline;
 }
 
 .two-col {
@@ -617,12 +609,8 @@ input.select {
   background: var(--color-hover-tint);
 }
 
-/* The chosen option keeps the same text as the others; a check mark shows it. */
 .combo-list li[aria-selected="true"] {
-  padding-right: var(--space-6);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.5 6 10.5 11 4' fill='none' stroke='%231767c9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
+  font-weight: 700;
 }
 
 .combo-extra {
@@ -804,27 +792,8 @@ input.select {
   background: var(--color-row-hover);
 }
 
-/* Blocked tasks get the same light orange on My Tasks and a person's task
-   list as on a program's task list, so they stand out everywhere. */
-.project-row.is-blocked,
-.task-row.is-blocked {
+.project-row.is-blocked {
   background: var(--tag-late-bg);
-}
-
-/* A thin line between the items of a list: tasks (My Tasks, a program's tasks,
-   a person's tasks), template tasks, people on Assignments and Users and roles,
-   and the Archive list.
-   Drawn as a 1px background line, not a border, so no row grows or moves.
-   A row's hover, selected or blocked color covers it, which is fine: that
-   color already sets the row apart. */
-.rows > li + li,
-.step-list > li + li,
-.people-list > li + li,
-.archive-list li + li > .archive-item {
-  background-image: linear-gradient(var(--color-divider), var(--color-divider));
-  background-position: top center;
-  background-size: 100% 1px;
-  background-repeat: no-repeat;
 }
 
 .row-main {
@@ -1122,23 +1091,6 @@ button.row-title:hover {
 
 .project-card-head h2 {
   overflow-wrap: anywhere;
-}
-
-/* The program's own name, under the site on a card and in the program page header. */
-.project-card-name {
-  margin: 0;
-  color: var(--color-ink);
-  font-size: 15px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.project-card-name + .muted {
-  margin-top: 0;
-}
-
-.page-header-name {
-  color: var(--color-ink);
 }
 
 .project-card-day {
@@ -1456,135 +1408,6 @@ button.row-title:hover {
   top: var(--space-5);
 }
 
-/* Start a program, side by side: the page fits the window and does not scroll.
-   The form and the task list each scroll inside their own box, with a scrollbar
-   that stays visible, so it is clear which one moves. Stacked (1100px and
-   narrower), the page scrolls as before. */
-@media (min-width: 1101px) {
-  .page--fill {
-    height: calc(100dvh - 2 * var(--space-6));
-    min-height: 520px;
-  }
-
-  .page--fill > .two-col--scroll {
-    flex: 1;
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  /* relative: hidden screen-reader labels inside stay in the box instead of
-     stretching the page. */
-  .two-col--scroll > .card {
-    position: relative;
-    top: 0;
-    max-height: 100%;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    /* The 14px scrollbar comes out of the right padding, not the content, so the
-       fields and rows keep their original width whether or not a box scrolls. */
-    padding-right: calc(var(--space-5) - 14px);
-    scrollbar-gutter: stable;
-  }
-
-  /* Always-visible scrollbar (macOS hides them until you scroll otherwise). */
-  .two-col--scroll > .card::-webkit-scrollbar {
-    width: 14px;
-  }
-
-  .two-col--scroll > .card::-webkit-scrollbar-track {
-    margin: var(--space-4) 0;
-    border-radius: 999px;
-    background: var(--color-divider);
-    background-clip: content-box;
-    border: 4px solid transparent;
-  }
-
-  .two-col--scroll > .card::-webkit-scrollbar-thumb {
-    border: 4px solid transparent;
-    border-radius: 999px;
-    background: var(--color-control-border);
-    background-clip: content-box;
-  }
-
-  .two-col--scroll > .card::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-muted);
-  }
-
-  @supports not selector(::-webkit-scrollbar) {
-    .two-col--scroll > .card {
-      scrollbar-color: var(--color-control-border) var(--color-divider);
-    }
-  }
-}
-
-
-/* Start a program: the Create program button sits in its own bar under both
-   boxes, since it creates the whole program, not a task. */
-.create-bar {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-3) var(--space-5);
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
-}
-
-.create-bar-text {
-  flex: 1 1 260px;
-  min-width: 0;
-}
-
-.create-bar-text p {
-  margin: 0;
-}
-
-.create-bar-text strong {
-  color: var(--color-ink);
-}
-
-.create-bar .button {
-  min-width: 220px;
-}
-
-/* "A template / A past program" ends after its buttons instead of filling the row. */
-.form > .segmented,
-.self-start {
-  align-self: flex-start;
-}
-
-/* Show all / Show less, and the added tasks count with its Remove button. */
-.list-more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-3);
-}
-
-.list-more p {
-  margin: 0;
-}
-
-/* Owner pickers in the task list have a visible edge, so each one reads as
-   something to pick. One with nobody yet has a dashed edge, so gaps stand out.
-   They grow to fit the owner or role ("Program Manager (role)") instead of
-   cutting it off at the usual 200px. */
-.preview-row .select--pill {
-  flex: none;
-  max-width: none;
-  border-color: var(--color-control-border);
-}
-
-.preview-row .select--pill.is-empty {
-  border-style: dashed;
-  background-color: var(--color-surface);
-  color: var(--color-muted);
-}
-
 .roles-block {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-input);
@@ -1598,17 +1421,6 @@ button.row-title:hover {
 
 .roles-block .form {
   margin-top: var(--space-3);
-}
-
-/* The role pickers sit on a pale blue box, where the usual pale input color
-   disappears. White with a visible edge, like the owner pickers in the task list. */
-.roles-block .input {
-  border-color: var(--color-control-border);
-  background-color: var(--color-surface);
-}
-
-.roles-block .input:hover {
-  background-color: var(--color-hover-tint);
 }
 
 .preview-list > li > .section-label {
@@ -1655,31 +1467,6 @@ button.row-title:hover {
 .side-list-item.is-selected {
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
-}
-
-/* Templates and Archive: each item shows it can be opened before it is
-   clicked, with a light edge (Templates) and an arrow at the right. */
-.side-list-item {
-  position: relative;
-  padding-right: 40px;
-  box-shadow: inset 0 0 0 1.5px var(--color-light-blue);
-}
-
-.side-list-item::after,
-.archive-item::after {
-  content: "";
-  flex: none;
-  width: 14px;
-  height: 14px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M5.5 3 9.5 7l-4 4' fill='none' stroke='%234e6175' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    no-repeat center;
-}
-
-.side-list-item::after {
-  position: absolute;
-  top: 50%;
-  right: var(--space-4);
-  transform: translateY(-50%);
 }
 
 .template-head {
@@ -2095,98 +1882,6 @@ button.row-title:hover {
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-3);
-}
-
-/* Inclusive Sans is a little wider than the font these toolbars were sized
-   for. Keep the chip groups at their original widths (a slightly smaller
-   side padding makes room for the text), so the search box beside them keeps
-   its original size. The widths fit these labels: Soonest Day 1 / Most overdue
-   (Dashboard, Projects) and All / Due this week / Overdue (My Tasks). */
-.toolbar-filters > .chips {
-  width: 249px;
-}
-
-.toolbar--wrap > .chips {
-  width: 265px;
-}
-
-.toolbar-filters > .chips button,
-.toolbar--wrap > .chips button {
-  flex: 1 1 auto;
-  padding: 0 var(--space-3);
-}
-
-/* The same for the dropdowns: a slightly smaller right edge absorbs the wider
-   text, so a dropdown sized by its longest choice does not grow. */
-.toolbar .inline-select .select {
-  padding-right: 26px;
-}
-
-/* The "Program type" and "Region" labels are also a little wider, so their
-   dropdowns give back that much and the filters keep their original width. */
-.toolbar-filters > .inline-select:nth-child(2) .input {
-  min-width: 134.6px;
-}
-
-.toolbar-filters > .inline-select:nth-child(3) .input {
-  min-width: 138.1px;
-}
-
-/* Filter and Sort look different at a glance: filters carry a funnel, sort
-   controls carry up and down arrows. Drawn in CSS and hidden from screen
-   readers, which already hear "Program type", "Sort" and so on. The chip groups
-   grow by the icon's width, so their buttons keep their size. */
-.toolbar .inline-select > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.toolbar .inline-select > span::before,
-.toolbar .chips[aria-label="Sort"]::before,
-.toolbar .chips[aria-label="Show"]::before {
-  content: "";
-  flex: none;
-  width: 13px;
-  height: 13px;
-  background-color: var(--color-muted);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-
-.toolbar .inline-select--sort > span::before,
-.toolbar .chips[aria-label="Sort"]::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-
-.toolbar .chips[aria-label="Sort"]::before,
-.toolbar .chips[aria-label="Show"]::before {
-  align-self: center;
-  margin: 0 4px;
-}
-
-.toolbar-filters > .chips[aria-label="Sort"] {
-  width: 270px;
-}
-
-.toolbar--wrap > .chips[aria-label="Show"] {
-  width: 286px;
-}
-
-
-/* Dashboard and My Tasks: the search box has one fixed size on both pages
-   (277.4px, its size on My Tasks in a 1440px-wide window) instead of filling the
-   row. On the Dashboard the filters stay at the right edge, where they were.
-   Narrow screens keep the full-width search box. */
-@media (min-width: 861px) {
-  .toolbar--compact-search .search-field {
-    flex: 0 1 277.4px;
-  }
-
-  .toolbar--compact-search .toolbar-filters {
-    margin-left: auto;
-  }
 }
 
 .search-field svg {

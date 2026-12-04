@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   createProject,
   createSite,
@@ -16,7 +16,6 @@ import { listPeople, listRoles } from "../api/users";
 import { checkDetails, ProjectFields } from "../components/ProjectFields";
 import type { DetailsDraft } from "../components/ProjectFields";
 import { SectionLabel } from "../components/ui/Bits";
-import { Tag } from "../components/ui/Tag";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Segmented } from "../components/ui/Chips";
@@ -55,8 +54,6 @@ export function NewProject() {
   const toast = useToast();
   const [params] = useSearchParams();
   const fromParam = params.get("from");
-  // Opened from the Archive page: Back returns there instead of the Dashboard.
-  const fromArchive = (useLocation().state as { back?: string } | null)?.back === "archive";
 
   const [source, setSource] = useState<Source>(fromParam ? "past" : "template");
   const [templateId, setTemplateId] = useState<string | null>(null);
@@ -208,13 +205,13 @@ export function NewProject() {
   }));
 
   return (
-    <div className="page page--fill">
+    <div className="page">
       <PageHeader
-        back={fromArchive ? { to: "/archive", label: "Archive" } : { to: "/dashboard", label: "Dashboard" }}
+        back={{ to: "/dashboard", label: "Back to dashboard" }}
         title="Start a program"
       />
 
-      <div className="two-col two-col--even two-col--scroll">
+      <div className="two-col two-col--even">
         <Card>
           <form
             id="new-project"
@@ -257,9 +254,9 @@ export function NewProject() {
                   </label>
                 ))}
                 {(templates.data?.templates.length ?? 0) > 0 && (
-                  <Button variant="outline" size="sm" className="self-start" onClick={() => setDialog("template")}>
+                  <button type="button" className="text-button" onClick={() => setDialog("template")}>
                     + Add a template
-                  </Button>
+                  </button>
                 )}
               </fieldset>
             ) : past.error ? (
@@ -401,7 +398,7 @@ export function NewProject() {
                         </label>
                         <select
                           id={`owner-${task.key}`}
-                          className={`input select select--pill${!task.override && !task.user ? " is-empty" : ""}`}
+                          className="input select select--pill"
                           value={task.override ?? ""}
                           onChange={(e) => setOverrides({ ...overrides, [task.key]: e.target.value || null })}
                         >
@@ -420,66 +417,39 @@ export function NewProject() {
                 })}
               </ul>
               {hiddenCount > 0 && (
-                <div className="list-more">
-                  <p className="muted small">
-                    and {hiddenCount} more {hiddenCount === 1 ? "task" : "tasks"}
-                    {preview.last_task ? ` through ${preview.last_task.name}${dayOne ? ` on ${preview.last_task.due_text}` : ""}` : ""}.
-                  </p>
-                  <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>
+                <p className="muted small">
+                  and {hiddenCount} more {hiddenCount === 1 ? "task" : "tasks"}
+                  {preview.last_task ? ` through ${preview.last_task.name}${dayOne ? ` on ${preview.last_task.due_text}` : ""}` : ""}.{" "}
+                  <button type="button" className="text-button" onClick={() => setShowAll(true)}>
                     Show all
-                  </Button>
-                </div>
-              )}
-              {showAll && preview.tasks.length > preview.first && (
-                <div className="list-more">
-                  <Button variant="outline" size="sm" onClick={() => setShowAll(false)}>
-                    Show less
-                  </Button>
-                </div>
+                  </button>
+                </p>
               )}
               {oneOffs.length > 0 && (
-                <div className="list-more" role="status">
-                  <Tag tone="progress">
-                    {oneOffs.length} added {oneOffs.length === 1 ? "task" : "tasks"}
-                  </Tag>
-                  <Button variant="danger" size="sm" onClick={() => setOneOffs([])}>
+                <p className="muted small">
+                  {oneOffs.length} added {oneOffs.length === 1 ? "task" : "tasks"}.{" "}
+                  <button type="button" className="text-button" onClick={() => setOneOffs([])}>
                     Remove added tasks
-                  </Button>
-                </div>
+                  </button>
+                </p>
               )}
             </>
           )}
 
-          <div className="card-actions">
-            <Button variant="outline" onClick={() => setDialog("oneoff")}>
-              Add task
-            </Button>
-          </div>
-        </Card>
-      </div>
-
-      {/* Creates the whole program (details and task list), so it sits under both boxes. */}
-      <div className="create-bar">
-        <div className="create-bar-text">
-          <p className="muted small">
-            Creates the whole program
-            {details.name.trim() ? (
-              <>
-                : <strong>{details.name.trim()}</strong>
-                {preview ? "," : ""}
-              </>
-            ) : null}
-            {preview ? ` with all ${preview.tasks.length} ${preview.tasks.length === 1 ? "task" : "tasks"}` : ""}.
-          </p>
           {formError && (
             <p className="field-error" role="alert">
               {formError}
             </p>
           )}
-        </div>
-        <Button type="submit" form="new-project" disabled={busy || !preview}>
-          {busy ? "Creating" : "Create program"}
-        </Button>
+          <div className="card-actions card-actions--split">
+            <Button variant="outline" onClick={() => setDialog("oneoff")}>
+              Add task
+            </Button>
+            <Button type="submit" form="new-project" disabled={busy || !preview}>
+              {busy ? "Creating" : "Create program"}
+            </Button>
+          </div>
+        </Card>
       </div>
 
       <OneOffDraftDialog

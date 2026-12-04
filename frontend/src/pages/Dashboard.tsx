@@ -9,7 +9,7 @@ export function Dashboard() {
         title="Active programs"
         action={<Button to="/projects/new">Start a program</Button>}
       />
-      <ProjectGrid showSummary compactSearch alwaysShowRegion emptyText="Start a program to see it here." />
+      <ProjectGrid showSummary emptyText="Start a program to see it here." />
     </div>
   );
 }

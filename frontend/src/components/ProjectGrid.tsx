@@ -29,19 +29,7 @@ function matchesSearch(project: Project, search: string): boolean {
 }
 
 /** The summary strip, sort chips, filters and project cards. Used by Dashboard and Projects. */
-export function ProjectGrid({
-  showSummary,
-  emptyText,
-  compactSearch = false,
-  alwaysShowRegion = false,
-}: {
-  showSummary: boolean;
-  emptyText: string;
-  /** Size the search box like the one on My Tasks instead of filling the row (Dashboard). */
-  compactSearch?: boolean;
-  /** Show the Region filter even when every program is in one region (Dashboard). */
-  alwaysShowRegion?: boolean;
-}) {
+export function ProjectGrid({ showSummary, emptyText }: { showSummary: boolean; emptyText: string }) {
   const [sort, setSort] = useState<Sort>("day1");
   const [region, setRegion] = useState("");
   const [type, setType] = useState("");
@@ -79,7 +67,7 @@ export function ProjectGrid({
         </Card>
       )}
 
-      <div className={compactSearch ? "toolbar toolbar--compact-search" : "toolbar"}>
+      <div className="toolbar">
         <label className="search-field">
           <span className="visually-hidden">Search programs</span>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -116,7 +104,7 @@ export function ProjectGrid({
               ))}
             </select>
           </label>
-          {(alwaysShowRegion || regions.length > 1) && (
+          {regions.length > 1 && (
             <label className="inline-select">
               <span>Region</span>
               <select className="input select" value={region} onChange={(e) => setRegion(e.target.value)}>

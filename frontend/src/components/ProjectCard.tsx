@@ -21,8 +21,6 @@ export function ProjectCard({ project }: { project: Card }) {
         <h2>{project.site || project.name}</h2>
         {health}
       </div>
-      {/* The program's own name (such as "SeaTac"). The title above is the site. */}
-      {project.site && project.name && <p className="project-card-name">{project.name}</p>}
       <p className="muted small">{subtitle}</p>
       <div className="project-card-day">
         <span className="eyebrow">Day 1</span>

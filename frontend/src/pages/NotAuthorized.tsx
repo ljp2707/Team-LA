@@ -49,12 +49,12 @@ export function NotAuthorized() {
         <p>{text}</p>
         <div className="card-actions">
           {reason !== "not-configured" && reason !== "airtable" && (
-            <Button href="/auth/login">
+            <Button href="/auth/login" variant="dark">
               Use a different account
             </Button>
           )}
           {reason === "airtable" && (
-            <Button href="/auth/login">
+            <Button href="/auth/login" variant="dark">
               Try again
             </Button>
           )}

@@ -215,7 +215,7 @@ export function Templates() {
                   {dirty && " You have unsaved changes."}
                 </p>
                 <div className="banner-actions">
-                  <Button variant="outline" size="sm" onClick={() => setOpen("versions")}>
+                  <Button variant="light" size="sm" onClick={() => setOpen("versions")}>
                     Version history
                   </Button>
                   {dirty ? (
@@ -227,7 +227,7 @@ export function Templates() {
                       Publish
                     </Button>
                   )}
-                  <button type="button" className="text-button text-button--danger" onClick={() => void discard()}>
+                  <button type="button" className="text-button" onClick={() => void discard()}>
                     Discard
                   </button>
                 </div>

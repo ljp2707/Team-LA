@@ -80,7 +80,7 @@ export function MyTaskRow({
     <span className="row-sub">{details.join(" · ")}</span>
   ) : null;
   return (
-    <li className={`task-row${task.display_status === "Blocked" ? " is-blocked" : ""}${done ? " is-done" : ""}`}>
+    <li className={`task-row${done ? " is-done" : ""}`}>
       {task.can_edit ? (
         <button
           type="button"

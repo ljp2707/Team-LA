@@ -51,7 +51,8 @@ async function expectFontsLoaded(page: Page) {
     await document.fonts.ready;
     return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, ""));
   });
-  expect(loaded).toContain("Inclusive Sans");
+  expect(loaded).toContain("Figtree");
+  expect(loaded).toContain("Bricolage Grotesque");
 }
 
 function select(page: Page, label: string) {
@@ -145,16 +146,18 @@ test("staff: their pages and the My Tasks filters", async ({ page }) => {
   await expectFontsLoaded(page);
 
   await visit(page, base, "/my-tasks");
+  await choose(page, "State", "WA");
+  await choose(page, "City", "Seattle");
   await choose(page, "Program type", "Swim Safely");
   await choose(page, "Sort by", "location");
   await page.waitForLoadState("networkidle");
-  await expect(page).toHaveURL(/type=Swim/);
-  await expect(page).toHaveURL(/sort=location/);
+  await expect(page).toHaveURL(/state=WA/);
+  await expect(page).toHaveURL(/city=Seattle/);
   await expect(page.getByText("Design flyer").first()).toBeVisible();
   // A refresh keeps the filters
   await page.reload();
   await page.waitForLoadState("networkidle");
-  await expect(select(page, "Program type")).toHaveValue("Swim Safely");
+  await expect(select(page, "State")).toHaveValue("WA");
 
   // Staff never see the admin-only buttons
   await visit(page, base, "/tasks/recT2");

@@ -138,13 +138,6 @@ export function ProjectDetail() {
         title={p.site || p.name}
         description={
           <>
-            {/* The program's own name (such as "SeaTac"). The title is the site. */}
-            {p.site && p.name && (
-              <>
-                <strong className="page-header-name">{p.name}</strong>
-                {subtitle && " · "}
-              </>
-            )}
             {subtitle}
             {p.closed && (
               <>
@@ -161,9 +154,7 @@ export function ProjectDetail() {
               <Button variant="outline" onClick={() => setOpen("move")}>
                 Move Day 1
               </Button>
-              <Button variant="outline" onClick={() => setOpen("oneoff")}>
-                Add task
-              </Button>
+              <Button onClick={() => setOpen("oneoff")}>Add task</Button>
             </>
           ) : p.can_manage && p.closed ? (
             <>
@@ -353,7 +344,7 @@ export function ProjectDetail() {
                     {link.can_remove && link.id && (
                       <button
                         type="button"
-                        className="text-button text-button--danger"
+                        className="text-button"
                         aria-label={`Remove ${link.title}`}
                         onClick={() =>
                           void removeLink(link.id!)

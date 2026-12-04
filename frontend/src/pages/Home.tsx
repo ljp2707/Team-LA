@@ -223,7 +223,7 @@ export function Home() {
               No More Under's shared home for opening new swim programs.
             </p>
             <div className="hero-action hero-rise" style={order(4)}>
-              <Button href="/auth/login">
+              <Button href="/auth/login" variant="dark">
                 Sign in with Google
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <path
