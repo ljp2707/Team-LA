@@ -28,7 +28,7 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
       <Card className="state state--card">
         <h2>You do not have access to this page</h2>
         <p className="muted">Ask an admin if you think you should.</p>
-        <Button to="/my-tasks" variant="dark">
+        <Button to="/my-tasks" variant="outline">
           Go to My Tasks
         </Button>
       </Card>
@@ -39,7 +39,7 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
       <Card className="state state--card">
         <h2>Not found</h2>
         <p className="muted">{error.message}</p>
-        <Button to="/my-tasks" variant="dark">
+        <Button to="/my-tasks" variant="outline">
           Go to My Tasks
         </Button>
       </Card>
@@ -52,7 +52,7 @@ export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () =
         {error.message}
       </p>
       {onRetry && (
-        <Button onClick={onRetry} variant="dark">
+        <Button onClick={onRetry}>
           Try again
         </Button>
       )}

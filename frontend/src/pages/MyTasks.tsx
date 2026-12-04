@@ -23,6 +23,17 @@ const GROUPS: { key: keyof MyTasksData["groups"]; label: string; tone?: "late" }
   { key: "done_recently", label: "Done recently" },
 ];
 
+/** True when every word typed appears in the task's name, program, site, type or role. Same rule as the Dashboard search. */
+function matchesSearch(task: TaskRow, search: string): boolean {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = [task.name, task.project_name, task.site, task.program_type, task.role]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
 const SORTS: { value: MyTasksSort; label: string }[] = [
   { value: "due", label: "Due date" },
   { value: "program", label: "Program" },
@@ -36,23 +47,20 @@ export function MyTasks() {
   const show = params.get("show");
   const filter: Filter = show === "week" || show === "overdue" ? show : "all";
   const project = params.get("project") ?? "";
-  const state = params.get("state") ?? "";
-  const city = params.get("city") ?? "";
   const programType = params.get("type") ?? "";
   const sortParam = params.get("sort");
   const sort: MyTasksSort = sortParam === "program" || sortParam === "location" ? sortParam : "due";
   const [showAll, setShowAll] = useState(false);
+  const [search, setSearch] = useState("");
   const tasks = useApi(
     () =>
       myTasks({
         filter: filter === "all" ? undefined : filter,
         project: project || undefined,
-        state: state || undefined,
-        city: city || undefined,
         program_type: programType || undefined,
         sort: sort === "due" ? undefined : sort,
       }),
-    [filter, project, state, city, programType, sort],
+    [filter, project, programType, sort],
   );
 
   /** Change one filter in the address. Empty or default values are left out. */
@@ -67,7 +75,7 @@ export function MyTasks() {
       { replace: true },
     );
   }
-  const filtered = filter !== "all" || Boolean(project || state || city || programType);
+  const filtered = filter !== "all" || Boolean(project || programType);
   const reminders = useApi(myReminders, []);
 
   function update(id: string, change: Partial<TaskRow> | null, saved?: TaskRow) {
@@ -92,6 +100,10 @@ export function MyTasks() {
 
   const data = tasks.data;
   const total = data ? Object.values(data.groups).reduce((sum, rows) => sum + rows.length, 0) : 0;
+  const searching = search.trim() !== "";
+  const matchCount = data
+    ? Object.values(data.groups).reduce((sum, rows) => sum + (rows as TaskRow[]).filter((t) => matchesSearch(t, search)).length, 0)
+    : 0;
 
   return (
     <div className="page">
@@ -102,7 +114,22 @@ export function MyTasks() {
       </header>
 
       {/* Full width, above both columns, so the filters never run under the Reminders card. */}
-      <div className="toolbar toolbar--wrap">
+      <div className="toolbar toolbar--wrap toolbar--compact-search">
+        <label className="search-field">
+          <span className="visually-hidden">Search tasks</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            <path d="m11 11 3.5 3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          <input
+            type="search"
+            className="input"
+            placeholder="Search tasks"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setSearch("")}
+          />
+        </label>
         <Chips<Filter>
           label="Show"
           value={filter}
@@ -124,33 +151,7 @@ export function MyTasks() {
             ))}
           </select>
         </label>
-        {/* Each filter shows only when some of your tasks have a value for it (or it is in use). */}
-        {(data?.filters.states.length || state) && (
-          <label className="inline-select">
-            <span>State</span>
-            <select className="input select" value={state} onChange={(event) => setParam("state", event.target.value)}>
-              <option value="">All states</option>
-              {data?.filters.states.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {(data?.filters.cities.length || city) && (
-          <label className="inline-select">
-            <span>City</span>
-            <select className="input select" value={city} onChange={(event) => setParam("city", event.target.value)}>
-              <option value="">All cities</option>
-              {data?.filters.cities.map((c) => (
-                <option key={c.label} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {/* Shows only when some of your tasks have a program type (or it is in use). */}
         {(data?.filters.program_types.length || programType) && (
           <label className="inline-select">
             <span>Program type</span>
@@ -168,7 +169,7 @@ export function MyTasks() {
             </select>
           </label>
         )}
-        <label className="inline-select">
+        <label className="inline-select inline-select--sort">
           <span>Sort by</span>
           <select className="input select" value={sort} onChange={(event) => setParam("sort", event.target.value, "due")}>
             {SORTS.map((s) => (
@@ -194,13 +195,23 @@ export function MyTasks() {
                   : "When an admin gives you a task it shows up here."}
               </EmptyState>
             </Card>
+          ) : searching && matchCount === 0 ? (
+            <Card>
+              <EmptyState title={`No tasks match "${search.trim()}"`}>
+                Check the spelling, or{" "}
+                <button type="button" className="link-button" onClick={() => setSearch("")}>
+                  clear the search
+                </button>
+                .
+              </EmptyState>
+            </Card>
           ) : (
             <Card className="task-card" aria-busy={tasks.loading}>
               {GROUPS.map(({ key, label, tone }) => {
-                let rows = data.groups[key];
+                let rows = data.groups[key].filter((task) => matchesSearch(task, search));
                 if (!rows.length) return null;
-                const hidden = key === "later" && !showAll ? Math.max(0, rows.length - LATER_SHOWN) : 0;
-                if (hidden) rows = rows.slice(0, LATER_SHOWN);
+                const extra = key === "later" ? Math.max(0, rows.length - LATER_SHOWN) : 0;
+                if (extra && !showAll) rows = rows.slice(0, LATER_SHOWN);
                 return (
                   <section key={key} className="task-group" aria-label={label}>
                     <SectionLabel tone={tone}>{label}</SectionLabel>
@@ -209,9 +220,15 @@ export function MyTasks() {
                         <MyTaskRow key={task.id} task={task} onStatus={onStatus} />
                       ))}
                     </ul>
-                    {hidden > 0 && (
-                      <button type="button" className="text-button" onClick={() => setShowAll(true)}>
-                        Show {hidden} more
+                    {/* One button whose label changes, so keyboard focus stays on it. */}
+                    {extra > 0 && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        aria-expanded={showAll}
+                        onClick={() => setShowAll(!showAll)}
+                      >
+                        {showAll ? "Show less" : `Show ${extra} more`}
                       </button>
                     )}
                   </section>

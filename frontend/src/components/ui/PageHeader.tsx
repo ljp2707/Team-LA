@@ -12,7 +12,7 @@ export function PageHeader({ title, description, action, back }: PageHeaderProps
   return (
     <header className="page-header">
       <div>
-        {back && <BackLink to={back.to}>{back.label}</BackLink>}
+        {back && <BackLink to={back.to} label={back.label} />}
         <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>

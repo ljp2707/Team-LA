@@ -206,7 +206,7 @@ export function TaskDetail() {
                           {n.can_delete && (
                             <button
                               type="button"
-                              className="text-button"
+                              className="text-button text-button--danger"
                               onClick={() =>
                                 void deleteNote(n.id)
                                   .then(() => task.reload())
@@ -275,7 +275,7 @@ export function TaskDetail() {
                     {link.can_remove && link.id && (
                       <button
                         type="button"
-                        className="text-button"
+                        className="text-button text-button--danger"
                         aria-label={`Remove ${link.title}`}
                         onClick={() =>
                           void removeLink(link.id!)

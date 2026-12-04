@@ -1,8 +1,8 @@
 /* Design tokens from docs/design/NMU Onboarding Wireframes.pdf. Use these everywhere. */
 :root {
   /* Fonts */
-  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
-  --font-body: "Figtree", system-ui, sans-serif;
+  --font-display: "Inclusive Sans", system-ui, sans-serif;
+  --font-body: "Inclusive Sans", system-ui, sans-serif;
 
   /* Colors */
   --color-page: #eef4f9;
