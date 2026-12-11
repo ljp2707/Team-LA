@@ -101,7 +101,9 @@ def test_a_tampered_cookie_is_refused(client, sign_in, caplog):
     forged_payload = b64encode(json.dumps(session).encode()).decode()
     with caplog.at_level(logging.INFO, logger="app.security.events"):
         assert _me_with(client, f"{forged_payload}.{timestamp}.{signature}").status_code == 401
-        flipped = signature[:-1] + ("A" if signature[-1] != "A" else "B")
+        # Change the FIRST character. The last one only carries 4 of its 6 bits (32 bytes is 43
+        # base64 characters), so swapping "A" and "B" there leaves the signature bytes the same.
+        flipped = ("A" if signature[0] != "A" else "B") + signature[1:]
         assert _me_with(client, f"{payload}.{timestamp}.{flipped}").status_code == 401
     assert not _events(caplog, "session_old_signature")
 
