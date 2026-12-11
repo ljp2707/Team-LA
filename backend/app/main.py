@@ -7,7 +7,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import log_redaction, logging_setup
@@ -18,7 +17,13 @@ from app.auth.session import MAX_SESSION_DAYS
 from app.config import Settings, get_settings
 from app.rate_limit import RateLimit
 from app.request_limits import RequestSizeLimit
-from app.security import OriginCheck, RequestContext, RetireOldSessionCookie, session_cookie_options
+from app.security import (
+    OriginCheck,
+    RequestContext,
+    RetireOldSessionCookie,
+    SignedSessionMiddleware,
+    session_cookie_options,
+)
 from app.routers.auth import warn_if_bootstrap_not_needed
 from app.routers import (
     admin,
@@ -91,8 +96,9 @@ app.add_middleware(OriginCheck)
 # One Audit Log row per successful admin change (findings F34)
 app.add_middleware(AuditTrail)
 
+# Signed with HMAC-SHA256 (findings F45)
 app.add_middleware(
-    SessionMiddleware,
+    SignedSessionMiddleware,
     secret_key=settings.SESSION_SECRET,
     # __Host-nmu_session in production, nmu_session on localhost (findings F29)
     **session_cookie_options(settings, max_age=MAX_SESSION_DAYS * 24 * 60 * 60),

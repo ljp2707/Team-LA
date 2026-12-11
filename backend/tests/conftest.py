@@ -177,12 +177,15 @@ def fake_airtable(monkeypatch, fake):
 
 @pytest.fixture(autouse=True)
 def fresh_rate_limits():
-    """Every test starts with no requests counted."""
-    from app import rate_limit
+    """Every test starts with no requests, and no security alert events (F46), counted."""
+    from app import alerts, rate_limit
 
     rate_limit.reset()
+    alerts.reset()
     yield
+    alerts.wait_for_sends()
     rate_limit.reset()
+    alerts.reset()
 
 
 @pytest.fixture(autouse=True)

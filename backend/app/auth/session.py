@@ -13,10 +13,13 @@ USER_KEY = "user"
 VIEW_KEY = "view"
 SIGNED_IN_AT_KEY = "signed_in_at"
 SEEN_AT_KEY = "seen_at"
+# When the person last proved who they are to Google: Google's auth_time, or the time of
+# sign-in if Google did not send one (findings F44). Sensitive admin actions check it.
+AUTH_AT_KEY = "auth_at"
 # A random value, new at sign in and at every change of view, so the cookie is a new one (F31).
 SESSION_ID_KEY = "sid"
 # The only keys a signed-in session keeps when it is regenerated.
-KEPT_KEYS = (USER_KEY, VIEW_KEY, SIGNED_IN_AT_KEY, SEEN_AT_KEY)
+KEPT_KEYS = (USER_KEY, VIEW_KEY, SIGNED_IN_AT_KEY, SEEN_AT_KEY, AUTH_AT_KEY)
 
 # A session ends this long after sign in, however active it is (findings F15).
 MAX_SESSION_DAYS = 7
@@ -64,6 +67,22 @@ def start_session_clock(request: Request) -> None:
     now = clock.now().timestamp()
     request.session[SIGNED_IN_AT_KEY] = now
     request.session[SEEN_AT_KEY] = now
+
+
+def set_auth_time(request: Request, when: float) -> None:
+    """Record when the person last signed in with Google (F44)."""
+    request.session[AUTH_AT_KEY] = when
+
+
+def signed_in_within(request: Request, seconds: float) -> bool:
+    """True if the person signed in with Google in the last `seconds`.
+
+    A session from before F44 has no time, so it counts as old.
+    """
+    auth_at = request.session.get(AUTH_AT_KEY)
+    if isinstance(auth_at, bool) or not isinstance(auth_at, (int, float)):
+        return False
+    return clock.now().timestamp() - auth_at <= seconds
 
 
 def session_expired(request: Request) -> bool:

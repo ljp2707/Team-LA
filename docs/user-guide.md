@@ -169,6 +169,10 @@ A template is the list of tasks for one kind of program, with when each is due a
 
 Lists every active person, busiest first, with how many open tasks they have. Click a name to see the active programs they are on and their open tasks on each.
 
+### Signing in again for some changes
+
+Adding a person, changing someone's access level, roles or status, removing access or personal details, **Sign out everywhere** for someone else, adding or changing a role, and **Export** need a recent sign-in. If you signed in more than 15 minutes ago, NMU Programs shows "For your security, please sign in again to do this". Click **Sign in again**: Google asks for your password, then brings you back to the same page, and you click the button again. Nothing is changed until you do. This keeps someone who finds your computer unlocked from changing who has access.
+
 ### Users and roles
 
 - Click a person's name (or **Edit**) to change their name, access level and roles.

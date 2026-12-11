@@ -179,6 +179,10 @@ Every dependency is pinned to an exact version, and the Python ones to exact fil
   `--universal` makes one lock that works on Windows, Mac and Linux. Never edit the `.txt` files by hand. The Docker image installs only `requirements.txt`, so test tools never reach the server.
 - **Frontend.** `npm install some-package@1.2.3` saves the exact version (`frontend/.npmrc` has `save-exact=true`). Commit `package.json` and `package-lock.json` together; the Docker build and CI use `npm ci`, which installs exactly the lock file.
 - Dependabot opens a pull request when an update is out (`.github/dependabot.yml`). CI must pass before merging.
+- **Python pull requests from Dependabot.** `.github/dependabot.yml` leaves Python out, but GitHub's **Dependabot security updates** setting still opens a pull request when a locked Python package has a known vulnerability (for example #12, filelock). Do not merge it: Dependabot rewrites the lock without the per-platform markers (it drops colorama and the cffi marker), so it no longer installs on Windows. Instead:
+  1. On a new branch, make the same update with uv: `uv pip compile requirements-dev.in --universal --generate-hashes --python-version 3.12 --no-header -o requirements-dev.txt --upgrade-package name==version` (or `requirements.in` and `requirements.txt` for a package the app runs). Check that the diff only changes that package's version and hashes.
+  2. Run `pip-audit` on both locks, the backend tests and the access matrix, then open a pull request.
+  3. Close Dependabot's pull request with a comment linking to yours (for example #13).
 
 ## How the app reads Airtable
 
@@ -219,7 +223,7 @@ The live site needs real Google sign in, because the test login only works on yo
    - `DEV_ALLOW_VIEW_SWITCH=false`. The app refuses to start with it `true` in production.
    - `DEV_LOGIN_EMAIL`: leave this out or blank
 
-   An `https` `APP_URL` always runs in production mode, even if `ENV` is missing, so the secret check and the Secure cookie cannot be turned off by accident. In production the session cookie is called `__Host-nmu_session`: browsers only accept that name on a Secure cookie with `Path=/` and no Domain, so no other site on a shared domain such as `up.railway.app` can set or replace it. On localhost it stays `nmu_session`. **The first deploy with this change signs everyone out once**; the old `nmu_session` cookie is deleted the next time a browser sends it. In production the interactive API docs (`/docs`, `/redoc`, `/openapi.json`) are turned off; they stay on for local development.
+   An `https` `APP_URL` always runs in production mode, even if `ENV` is missing, so the secret check and the Secure cookie cannot be turned off by accident. In production the session cookie is called `__Host-nmu_session`: browsers only accept that name on a Secure cookie with `Path=/` and no Domain, so no other site on a shared domain such as `up.railway.app` can set or replace it. On localhost it stays `nmu_session`. **The first deploy with this change signs everyone out once**; the old `nmu_session` cookie is deleted the next time a browser sends it. The cookie is signed with HMAC-SHA256 (findings F45). **The first deploy with SHA-256 signing also signs everyone out once**, just like changing `SESSION_SECRET`: a cookie signed the old SHA-1 way counts as signed out, the person signs in again with Google, and the log shows one `session_old_signature` event per browser. In production the interactive API docs (`/docs`, `/redoc`, `/openapi.json`) are turned off; they stay on for local development.
 
    **Security headers and limits.** Every response carries `nosniff`, `X-Frame-Options: DENY`, a Referrer-Policy, a Permissions-Policy, `Cross-Origin-Opener-Policy: same-origin` (other sites' windows cannot reach into ours), `Cross-Origin-Resource-Policy: same-origin` (other sites cannot load our answers or files into their pages) and `X-Permitted-Cross-Domain-Policies: none`. The Dockerfile starts uvicorn with `--no-server-header`, so answers do not name the web server or its version (Railway's own proxy may still add a `server: railway-edge` header, which says nothing about the app). Production also sends `Strict-Transport-Security: max-age=31536000; includeSubDomains`, so browsers only ever use https. API and sign-in answers carry `Cache-Control: no-store`, so browsers and proxies keep no copy of people's data (`/api/health` and `/api/public/*` are the exceptions). The headers are on every answer, errors included. A Content-Security-Policy is controlled by `CSP_MODE`:
    - `enforce` (the default) makes browsers block anything outside the policy.
@@ -255,6 +259,20 @@ The live site needs real Google sign in, because the test login only works on yo
 
    **Sessions** end after `SESSION_IDLE_HOURS` (default 24) without use, and 7 days after sign in however active they are. **Sign out** is a POST from the sidebar button. An old `/auth/logout` link only goes to the home page, so no other website can sign people out.
 
+   **Security alert emails** (findings F46, `backend/app/alerts.py`). The app emails `SECURITY_ALERT_EMAIL` (or `CONTACT_EMAIL` if that is blank; with both blank, alerts are off) when something looks wrong:
+
+   | Alert | Sent when (settings and defaults) |
+   |---|---|
+   | An admin action was not recorded (`audit_write_failed`) | Any one |
+   | Unexpected errors (`unexpected_error`) | `ALERT_UNEXPECTED_ERRORS`, 5 in the window |
+   | Sign-in failures (`sign_in_denied`) | `ALERT_SIGN_IN_FAILURES`, 10 in the window |
+   | Access denied (`access_denied`, 403) | `ALERT_ACCESS_DENIED_PER_PERSON`, 20 from one person or address in the window |
+   | Rate limit hits (`rate_limited`, 429) | `ALERT_RATE_LIMITED`, 50 in the window |
+
+   The window is `ALERT_WINDOW_MINUTES` (5). Each kind sends at most one email every `ALERT_REPEAT_MINUTES` (60), and the next one says how many more happened since. The email has the count, the times, request IDs and record IDs, and links to `docs/security/monitoring.md` and `incident-response.md`: never emails, names, notes, cookies or tokens. It is sent in the background with the Gmail settings, so it never slows down a request; if Gmail fails, the log shows `alert_send_failed`. While `REMINDERS_DRY_RUN=true` alerts are only written to the log. Like the rate limits, the counts live in memory: one Railway instance is fine, but several instances would each count separately (they sit behind `AlertStore` so they can move to a shared store), and a restart forgets them.
+
+   **Signing in again for sensitive actions** (findings F44). Adding, changing, removing or erasing a person, signing someone out everywhere, adding or changing a role, and every CSV export need a Google sign-in from the last `REAUTH_MAX_AGE_MINUTES` (default 15). If the sign-in is older, the app shows "For your security, please sign in again to do this"; the button goes to Google, which asks for the password again, and comes back to the same page. Nothing changes until then. It uses the same `/auth/callback`, so the Google OAuth client needs no new redirect URI. With `DEV_LOGIN_EMAIL` on a laptop, signing in again is instant.
+
    **Uploads** must match their extension: a file named `.pdf` has to start like a PDF, a `.png` like a PNG, and so on. Text and CSV files must not contain binary data.
 
    **Notes:** only a note's author or an admin can switch an Internal note to Shared with partners.
@@ -286,7 +304,7 @@ After changing a variable in Railway, click **Deploy** if it asks you to apply t
    | `REMINDERS_DRY_RUN` | `true` until the test email works, then `false` |
    | `ORG_NAME`, `CONTACT_EMAIL`, `ORG_ADDRESS` | The same as the web app (the footer of every email) |
 
-   Leave out `ALLOWED_EMAIL_DOMAIN`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOWED_HOSTS`, `CSP_MODE`, `FORWARDED_ALLOW_IPS`, `SESSION_IDLE_HOURS`, every `DEV_` variable and `AIRTABLE_MIGRATION_TOKEN`.
+   Leave out `ALLOWED_EMAIL_DOMAIN`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOWED_HOSTS`, `CSP_MODE`, `FORWARDED_ALLOW_IPS`, `SESSION_IDLE_HOURS`, `REAUTH_MAX_AGE_MINUTES`, `SECURITY_ALERT_EMAIL` and the `ALERT_` settings, every `DEV_` variable and `AIRTABLE_MIGRATION_TOKEN`.
 
 Railway schedules in UTC, so `0 15 * * *` is 8 AM Pacific during daylight time and 7 AM in winter. While `REMINDERS_DRY_RUN=true` the job only prints. Set it to `false` once the test email works.
 

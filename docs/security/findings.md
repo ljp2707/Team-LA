@@ -60,6 +60,10 @@ it.
 | F41 | No lint or static security checks on the backend | Low | Fixed in `89e089e` |
 | F42 | No CI, and nothing watched dependencies | Medium | Fixed in `ae29d3b` |
 | F43 | Dependabot's first update PRs could not pass CI | Low | Fixed on branch `ci-dependabot-fixes` |
+| F44 | Sensitive admin actions did not ask the admin to sign in again | Medium | Fixed in `217d7a3`, `25474af` |
+| F45 | The session cookie was signed with HMAC-SHA1 | Low | Fixed in `8e3c94d` |
+| F46 | Security events were logged, but nobody was told | Medium | Fixed in `743c67a` |
+| F47 | Calendar feed tokens are stored as plain text in Airtable | Low | Accepted risk |
 
 ---
 
@@ -1091,6 +1095,109 @@ weekly CI run still catches new vulnerabilities in the meantime.
 them itself.
 
 **Commit.** "Dependabot: minor and patch only, no pip; weekly CI; apply safe updates (F43)".
+
+## Phase 6: re-authentication, cookie signature, alerts (2026-12-10)
+
+Branch `security/reauth-cookie-alerts`. Closes the open ASVS items V7, V9 and V11, and V16
+alerting, and adds the OWASP Top 10:2025 table to `asvs-checklist.md`.
+
+### F44. Sensitive admin actions did not ask the admin to sign in again: Medium (Fixed)
+
+**Problem.** A session lasts up to 7 days. Anyone who sat down at an admin's unlocked computer,
+or held a copy of their cookie, could make someone an Admin, remove access, erase a person or
+download every task of a program, without ever proving who they were (OWASP A07, ASVS V7).
+
+**Fix.**
+- At sign-in the session keeps `auth_at`: Google's `auth_time` claim if sent, otherwise the time
+  of sign-in. Sessions from before this have none and count as old.
+- `require_recent_login` (`auth/deps.py`) runs after `require_admin` on: add a person, change a
+  person, remove access, erase personal details, the admin's "sign out everywhere", add or
+  change a role, and the CSV export. If the sign-in is older than `REAUTH_MAX_AGE_MINUTES`
+  (default 15) it answers 401 `{"code": "reauth_required"}`, logs `reauth_required` and does
+  nothing else.
+- `GET /auth/reauth?next=...` (`auth/reauth.py`) sends the admin to Google with `prompt=login`,
+  `max_age=0` and their email as a hint, through the existing `/auth/callback`. The callback
+  needs an `auth_time` no earlier than the start of the re-auth (60 seconds of clock skew) and
+  the same account as the session. Then it updates `auth_at`, makes a new session ID, logs
+  `reauth_success` and returns to `next`, which must be a relative page path inside the app
+  (no `//`, backslashes, schemes, hosts, control characters or server routes). Otherwise it
+  logs `sign_in_denied` (`reauth_not_fresh`, `reauth_wrong_account`) and leaves the session as
+  it was. The dev login counts as fresh. `/auth/reauth` shares the sign-in rate limit.
+- The frontend shows a dialog ("For your security, please sign in again to do this") instead
+  of signing the person out, with a button to `/auth/reauth` that returns to the same page.
+
+**Tests.** `test_reauth.py`: fresh and old sign-ins, the setting, `auth_time` used when sent,
+old sessions, the full round trip with a new session ID, Google answers without a fresh
+`auth_time` (missing, text, true, older than the start) refused, another account refused, 18
+`next` values (outside URLs refused, app pages kept), dev login, other admin pages unaffected.
+`test_access_matrix.py`: `REAUTH_ROUTES` must match the routes using `require_recent_login`, and
+every route is called by an admin with a 16-minute-old sign-in: 401 and no Airtable writes on
+the sensitive ones, the usual admin answer everywhere else. Browser test: the dialog appears,
+the person stays signed in, and the real `/auth/reauth` brings them back and the export works.
+
+**Commits.** "Ask admins to sign in again before sensitive actions (F44)" (`217d7a3`),
+"Frontend: offer to sign in again when an action needs it (F44)" (`25474af`).
+
+### F45. The session cookie was signed with HMAC-SHA1: Low (Fixed)
+
+**Problem.** Starlette's `SessionMiddleware` signs with itsdangerous' defaults: SHA-1 for the
+signature and the key derivation. HMAC-SHA1 is not broken for this use, but ASVS V9 and V11
+expect SHA-256 or better (OWASP A04).
+
+**Fix.** `SignedSessionMiddleware` in `security.py` keeps Starlette's middleware and swaps its
+signer for HMAC-SHA256 with HMAC key derivation. The cookie name (`__Host-nmu_session` in
+production), HttpOnly, Secure, SameSite=Lax, path, idle timeout, 7-day limit, Session Version
+check and session regeneration are unchanged. A cookie signed the old way is treated as no
+session, never as an error and never accepted; it is deleted (unless the same answer starts a
+new session) so `session_old_signature` is logged once, without the cookie. No new dependency.
+**Deploying this signs everyone out once**, like rotating `SESSION_SECRET`.
+
+**Tests.** `test_session_signature.py`: the app's cookie verifies with SHA-256; a SHA-256
+cookie is accepted; a SHA-1 cookie is refused on every route, counts as signed out, logs one
+event without the value and is deleted; signing in over an old cookie keeps the new session; a
+tampered cookie and one signed with another `SESSION_SECRET` (either algorithm) are refused.
+`test_session_cookie.py` now runs against the new middleware.
+
+**Commit.** "Sign the session cookie with HMAC-SHA256 (F45)" (`8e3c94d`).
+
+### F46. Security events were logged, but nobody was told: Medium (Fixed)
+
+**Problem.** F36 made security events searchable, but nobody watches the Railway log. A failed
+audit write, a run of crashes or someone trying accounts would go unseen (OWASP A09, A10).
+
+**Fix.** `app/alerts.py`, fed by `security_event`, emails `SECURITY_ALERT_EMAIL` (default
+`CONTACT_EMAIL`; off if both are empty) on any `audit_write_failed`, and on 5
+`unexpected_error`, 10 `sign_in_denied`, 20 `access_denied` from one person or address, or 50
+`rate_limited` in 5 minutes (all settings). At most one email per kind an hour; the next says
+how many more happened since. Everything else, `session_old_signature` and `reauth_required`
+included, never alerts. The email has the alert, count, window, request IDs, record IDs and
+links to `monitoring.md` and `incident-response.md`, never emails, names, notes, addresses,
+cookies or tokens. It is sent on a background thread with the Gmail module; a failure logs
+`alert_send_failed` and never reaches the request. With `REMINDERS_DRY_RUN` the alert is only
+logged. Counts are in memory behind `AlertStore`, like the rate limiter.
+
+**Tests.** `test_alerts.py`: every alert fires at its threshold and not one below; thresholds
+are settings; only the window counts; per-person counting; the hourly limit and "N more since";
+the email's content and request IDs through real requests; no personal data even when events
+carry it; a slow, failing Gmail neither holds up nor breaks requests; dry run sends nothing;
+`CONTACT_EMAIL` default; off without an address; 12 normal events never alert.
+
+**Commit.** "Email NMU when security events show something is wrong (F46)" (`743c67a`).
+
+### F47. Calendar feed tokens are stored as plain text in Airtable: Low (Accepted risk)
+
+**Problem.** Each person's calendar feed token is kept as it is in the Users table, so anyone
+who can open the Airtable base can read it and subscribe to that person's feed.
+
+**Why it is accepted.** Only the base's collaborators can see the tokens, and they can already
+see the same tasks in Airtable directly. A token only reads task names, programs and due
+dates; it cannot change anything or sign anyone in. It stops working when the person resets
+their link, and when they are deactivated or erased. Hashing it would mean the app could no
+longer show someone their own feed link again.
+
+**What would change this.** If more people get access to the base (for example partners, or a
+wider NMU group), store only a hash of the token (as for a password reset link) and show the
+full link once, when it is made.
 
 ## Manual steps outside the code
 

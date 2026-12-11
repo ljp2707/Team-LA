@@ -5,13 +5,17 @@ Both classes are plain ASGI middleware (not @app.middleware), so they also see t
 responses made by other middleware and by crashes, and add their headers to those too.
 """
 
+import hashlib
 import json
 import logging
 import re
 import uuid
 from urllib.parse import urlparse
 
+import itsdangerous
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
 
 from app.config import Settings, get_settings
@@ -264,6 +268,71 @@ def session_cookie_options(settings: Settings, max_age: int) -> dict:
         "https_only": settings.is_production,
         "path": "/",
     }
+
+
+def session_signer(secret_key) -> itsdangerous.TimestampSigner:
+    """HMAC-SHA256 for both the signature and the key derivation (findings F45).
+
+    Starlette's SessionMiddleware uses itsdangerous' defaults: SHA-1 for both.
+    """
+    return itsdangerous.TimestampSigner(str(secret_key), digest_method=hashlib.sha256, key_derivation="hmac")
+
+
+def _old_session_signer(secret_key) -> itsdangerous.TimestampSigner:
+    """How cookies were signed before F45. Only used to recognise them, never to accept one."""
+    return itsdangerous.TimestampSigner(str(secret_key))
+
+
+class SignedSessionMiddleware(SessionMiddleware):
+    """Starlette's SessionMiddleware with a SHA-256 signer (findings F45).
+
+    Everything else about the cookie (name, HttpOnly, Secure, SameSite, path, Max-Age)
+    comes from session_cookie_options, as before. A cookie signed the old SHA-1 way fails
+    the new signature, so the request has no session and the person signs in again. Such
+    a cookie is also deleted, so its session_old_signature event is logged only once.
+    """
+
+    def __init__(self, app, secret_key, **options):
+        super().__init__(app, secret_key, **options)
+        self.signer = session_signer(secret_key)
+        self._old_signer = _old_session_signer(secret_key)
+
+    def _has_old_signature(self, scope) -> bool:
+        cookie = HTTPConnection(scope).cookies.get(self.session_cookie)
+        if not cookie:
+            return False
+        data = cookie.encode("utf-8")
+        try:
+            self.signer.unsign(data, max_age=self.max_age)
+            return False
+        except itsdangerous.BadSignature:
+            pass
+        try:
+            self._old_signer.unsign(data, max_age=self.max_age)
+        except itsdangerous.BadSignature:
+            return False  # Tampered, expired or another secret: just no session
+        return True
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not self._has_old_signature(scope):
+            return await super().__call__(scope, receive, send)
+        # Never the cookie itself (F36). Normal once per person after deploying F45.
+        security_event("session_old_signature")
+        prefix = f"{self.session_cookie}=".lower()
+
+        async def send_with_expiry(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                # Unless this answer starts a new session (signing in again), delete the old cookie.
+                if not any(value.lower().startswith(prefix) for value in headers.getlist("set-cookie")):
+                    headers.append(
+                        "set-cookie",
+                        f"{self.session_cookie}=null; path={self.path}; "
+                        f"expires=Thu, 01 Jan 1970 00:00:00 GMT; {self.security_flags}",
+                    )
+            await send(message)
+
+        await super().__call__(scope, receive, send_with_expiry)
 
 
 class RetireOldSessionCookie:

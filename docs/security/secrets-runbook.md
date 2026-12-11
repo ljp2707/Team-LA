@@ -31,7 +31,9 @@ General rules:
 
 ### SESSION_SECRET
 
-Changing it signs **everyone** out once; they sign in again with Google.
+Changing it signs **everyone** out once; they sign in again with Google. The first deploy of the
+SHA-256 session cookie (findings F45) has the same effect: cookies signed the old SHA-1 way are
+treated as signed out, and each one logs a single `session_old_signature` event.
 
 1. Make a new value: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 2. Railway, web service, **Variables**: replace `SESSION_SECRET`. Redeploy.

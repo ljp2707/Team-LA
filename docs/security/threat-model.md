@@ -63,6 +63,7 @@ task") are listed under Notes. "Changes data" means it writes to Airtable or sen
 |---|---|---|---|---|
 | GET | `/auth/login` | Anyone | Session only | Starts Google OAuth (state and nonce kept in the session). With `DEV_LOGIN_EMAIL` set it signs in without Google; config refuses that outside localhost |
 | GET | `/auth/callback` | Anyone | Session; may create the first Admin row (`BOOTSTRAP_ADMIN_EMAILS`) | Needs `email_verified` and an Active Users row. Clears the session before signing in |
+| GET | `/auth/reauth` | Anyone (acts only on a valid session) | Session only | F44. Back to Google with `prompt=login` and `max_age=0`, then `/auth/callback` needs a fresh `auth_time` for the same account before the session counts as fresh. `next` must be a page path inside the app. Signed out: goes home. Sign-in rate limit |
 | GET | `/auth/denied` | Anyone | Session | Returns the refused email stored in the caller's own session |
 | POST | `/auth/logout` | Anyone | Session | Signs out. POST only (findings F8) |
 | POST | `/auth/logout-everywhere` | Anyone (acts only on a valid session) | Yes (Users > Session Version) | F30. Ends every session of the signed-in person. POST only, Origin-checked |
@@ -145,6 +146,12 @@ All of these use `require_admin`. Every one except the GETs changes data.
 | POST | `/api/users/hand-off`, `/api/users/{id}/erase` (sends welcome email on POST `/api/users`) |
 | POST | `/api/users/{id}/sign-out-everywhere` (F30: raises their Session Version; also raised by deactivate, access level change, role removal and erase) |
 | GET, POST | `/api/roles`; PATCH `/api/roles/{id}` |
+
+**Recent sign-in required (F44).** `POST /api/users`, `PATCH` and `DELETE /api/users/{id}`,
+`POST /api/users/{id}/erase`, `POST /api/users/{id}/sign-out-everywhere`, `POST /api/roles`,
+`PATCH /api/roles/{id}` and `GET /api/projects/{id}/export.csv` also use `require_recent_login`:
+a Google sign-in from the last `REAUTH_MAX_AGE_MINUTES` (15), else 401 `reauth_required` and
+nothing happens. The access matrix lists them as `REAUTH_ROUTES`.
 | GET | `/api/archive`, `/api/archive/{id}` |
 | GET | `/api/audit` (F35: read only; no route changes or deletes audit rows) |
 | GET, POST | `/api/sites`; GET `/api/sites/{id}`; GET `/api/instructors` |
@@ -159,7 +166,7 @@ All of these use `require_admin`. Every one except the GETs changes data.
 | `jobs.authorize_gmail`, `jobs.migrate_airtable`, `jobs.seed_demo`, `jobs.dump_schema` | A developer's laptop | Need the real secrets in `.env` |
 | Direct edits in Airtable | Anyone with base access | Not controlled by the app. Values typed there are rendered by the app (F7) |
 
-**Checked automatically.** `backend/tests/test_access_matrix.py` has one row per route above, with the expected status for Admin, Admin in staff view, Staff, Viewer, a legacy "Project Lead" level, Partner and signed out. It fails if a route is added without a row, so a new route cannot ship without a permission decision.
+**Checked automatically.** `backend/tests/test_access_matrix.py` has one row per route above, with the expected status for Admin, Admin in staff view, Staff, Viewer, a legacy "Project Lead" level, Partner and signed out. It fails if a route is added without a row, so a new route cannot ship without a permission decision. It also calls every route as an admin whose sign-in is older than `REAUTH_MAX_AGE_MINUTES`, and fails if the routes that need a recent sign-in change without `REAUTH_ROUTES` changing too.
 
 ## 5. Threats by entry point (STRIDE)
 
@@ -179,12 +186,16 @@ Ratings are for this deployment as it stands today, after the existing controls.
 | I | OAuth `code` and `state` written to the access log | Single use, short lived | Low |
 | D | Repeated sign-in attempts hammer Airtable | Airtable cache; rate limit on sign-in routes per address (F5) | Low |
 | E | `DEV_LOGIN_EMAIL` in production | Config refuses unless `APP_URL` is `http://localhost` and not production | Low |
+| S | `/auth/reauth` completed with another Google account, or a remembered Google session | The callback needs the same email as the session and an `auth_time` after the re-auth started; otherwise `sign_in_denied` and the session stays as it was | Low (F44) |
+| T | Open redirect through `next` | Only a relative page path inside the app; anything else goes home | Low (F44) |
+| D | Many sign-in failures go unnoticed | Alert email at 10 `sign_in_denied` in 5 minutes | Low (F46) |
 
 ### 5.2 Session cookie and `/api/me/view`
 
 | | Threat | Existing control | Rating |
 |---|---|---|---|
-| S | Forged cookie | HMAC-signed with `SESSION_SECRET` (32+ characters enforced in production) | Low |
+| S | Forged cookie | HMAC-SHA256-signed with `SESSION_SECRET` (32+ characters enforced in production); old SHA-1 cookies count as signed out | Low (F45) |
+| E | Unlocked laptop or copied cookie used for sensitive admin changes | A Google sign-in from the last 15 minutes is needed to change people or roles, erase, sign someone out everywhere or export (`/auth/reauth`) | Low (F44) |
 | S | Stolen cookie reused after logout | 24-hour idle and 7-day limits; **Sign out of all devices**, admin **Sign out everywhere**, and deactivation, access level or role changes end every session at once through Session Version; new session ID at sign-in and view change; `__Host-` cookie | Low (F15, F29 to F31) |
 | E | Staff or Viewer switches to admin view | Refused unless Admin; production refuses to start with `DEV_ALLOW_VIEW_SWITCH=true` | Low (F4) |
 | E | Partner switches to staff view | Refused | Low |
@@ -240,6 +251,8 @@ Ratings are for this deployment as it stands today, after the existing controls.
 | E | Admin locks everyone out | Self-demotion and zero-admin refused | Low |
 | I | `/api/health/auth` reveals settings | Admin only; shows flags and the sender address, never secrets | Low |
 | I | API structure published | `/docs`, `/redoc`, `/openapi.json` off in production (verified on the production image) | Low (F2) |
+| R | A failed audit write or a run of 403s from one person goes unseen | Alert email on any `audit_write_failed` and on 20 `access_denied` from one person in 5 minutes | Low (F46) |
+| I | Alert emails leak personal data | Only counts, times, request IDs and `rec...` IDs; sent to one NMU inbox | Low (F46) |
 
 ### 5.8 Cron job and secrets
 
@@ -248,7 +261,8 @@ Ratings are for this deployment as it stands today, after the existing controls.
 | I | Recipient emails in cron and dry-run logs | None | Low (F13) |
 | I | Secrets committed to git | `.env` is gitignored; history scan found only placeholders | Low |
 | E | Leaked Airtable token gives full base access | Token kept in Railway only; data scopes only, structure changes need a separate migration token that production refuses; a too-broad token is logged as `airtable_token_too_broad`; rotation in `secrets-runbook.md` | Medium until the new 2-scope token is made (F37, manual step) |
-| D | Gmail refresh token expires weekly (OAuth app in Testing) | Failures logged to Reminders | Medium (operational) |
+| D | Gmail refresh token expires weekly (OAuth app in Testing) | Failures logged to Reminders. Alert emails stop too (`alert_send_failed` in the log) | Medium (operational) |
+| I | Calendar feed tokens readable in the Users table | Only base collaborators, who already see the tasks; reset and deactivation end a token | Low (F47, accepted) |
 
 ### 5.9 Platform (headers, proxy, errors)
 

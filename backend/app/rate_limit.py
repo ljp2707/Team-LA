@@ -37,7 +37,7 @@ NUDGES_PER_HOUR = 20
 
 # The first rule that matches a request applies. Requests no rule matches are not limited.
 RULES = [
-    Rule("sign-in", frozenset({"GET"}), re.compile(r"^/auth/(login|callback)$"), 10, 60, per_person=False),
+    Rule("sign-in", frozenset({"GET"}), re.compile(r"^/auth/(login|callback|reauth)$"), 10, 60, per_person=False),
     Rule(
         "nudges",
         frozenset({"POST"}),

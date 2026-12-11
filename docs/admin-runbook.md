@@ -41,6 +41,9 @@ On a laptop these live in the `.env` file in the top folder. On Railway they liv
 | `ORG_NAME` | Who runs the app | `No More Under`. Shown on the Privacy and Terms pages and in every email. |
 | `CONTACT_EMAIL` | Where privacy questions and data requests go | An NMU inbox someone reads. Shown on the Privacy page and in every email. |
 | `ORG_ADDRESS` | NMU's mailing address, one line | Shown on the Privacy page and in every email |
+| `SECURITY_ALERT_EMAIL` | Where security alert emails go | An NMU inbox someone reads. Blank means `CONTACT_EMAIL`. See "Security alert emails" below |
+| `ALERT_WINDOW_MINUTES`, `ALERT_REPEAT_MINUTES`, `ALERT_UNEXPECTED_ERRORS`, `ALERT_SIGN_IN_FAILURES`, `ALERT_ACCESS_DENIED_PER_PERSON`, `ALERT_RATE_LIMITED` | When an alert is sent | Leave the defaults (5, 60, 5, 10, 20, 50) unless alerts come too often |
+| `REAUTH_MAX_AGE_MINUTES` | How recent a sign-in must be for sensitive admin actions | `15`. See "Signing in again" below |
 
 ## Adding and removing people
 
@@ -51,6 +54,28 @@ Use **Users and roles** in the app:
 - To give someone partner access to a launch, make their access level **Partner**, then tick them under **Partner access** in that launch's **Edit details**.
 
 You can also edit the Airtable Users table directly. Changes apply within about 30 seconds.
+
+## Signing in again
+
+Some admin changes ask you to sign in with Google again if you last signed in more than 15 minutes ago (`REAUTH_MAX_AGE_MINUTES`): adding a person, changing someone's access level, roles or status, removing access, removing personal details, **Sign out everywhere** for someone else, adding or changing a role, and exporting a program. The app shows "For your security, please sign in again to do this". **Sign in again** goes to Google, which asks for your password (and second step, if you use one), then brings you back to the same page. Nothing was changed yet, so click the button again.
+
+This is so that someone who finds an admin's laptop open cannot give themselves access or download everyone's tasks. Other admin work (programs, tasks, templates, hand-offs) never asks.
+
+If Google brings you to "We could not confirm it was you", you probably picked a different Google account, or Google skipped the password. Go back and try again with the same account. On a laptop with `DEV_LOGIN_EMAIL`, signing in again is instant.
+
+## Security alert emails
+
+The app emails `SECURITY_ALERT_EMAIL` (or `CONTACT_EMAIL`) when something looks wrong. The subject starts with "NMU Programs security alert". Each kind is sent at most once an hour. What to do:
+
+| Alert | What to do |
+|---|---|
+| An admin action was not recorded in the Audit Log | Check Airtable is up and its Audit Log table exists. The server log has the full line for that change |
+| Unexpected errors | Search the server log for the request IDs in the email. After a release, consider rolling back (below) |
+| Sign-in failures | Many in a few minutes: someone may be trying accounts, or a Google setting broke. Search the log for `sign_in_denied` and look at `reason` |
+| Access denied to one person | Look up the record ID in the Users table. If it is not someone exploring by mistake, follow `docs/security/incident-response.md` |
+| Rate limit hits | Usually a script or a stuck browser tab. Search the log for `rate_limited` to see which address |
+
+The email holds only counts, times and IDs, never names or emails. `docs/security/monitoring.md` explains each event. If alerts stop while emails also stop, the Gmail token has probably expired (see "When emails stop").
 
 ## Checking the setup
 

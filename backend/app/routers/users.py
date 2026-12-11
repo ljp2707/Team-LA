@@ -18,7 +18,7 @@ from app import permissions
 from app.airtable import client
 from app.airtable.schema import ACTIVE, INACTIVE, Roles, SessionTeam, Users, Work
 from app.auth import revocation
-from app.auth.deps import current_user, require_admin
+from app.auth.deps import current_user, require_admin, require_recent_login
 from app.models.people import HandOffIn, RoleIn, RoleUpdateIn, UserIn, UserUpdateIn
 from app.models.user import CurrentUser
 from app.services import history, logic, reminders
@@ -168,7 +168,7 @@ def person_work(user_id: str, user: CurrentUser = Depends(require_admin)):
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def add_person(body: UserIn, background: BackgroundTasks, user: CurrentUser = Depends(require_admin)):
+def add_person(body: UserIn, background: BackgroundTasks, user: CurrentUser = Depends(require_recent_login)):
     world = World()
     if any(u.email.lower() == body.email for u in world.users.values()):
         raise HTTPException(status.HTTP_409_CONFLICT, "Someone with that email is already in NMU Programs")
@@ -194,7 +194,7 @@ def add_person(body: UserIn, background: BackgroundTasks, user: CurrentUser = De
 
 
 @router.patch("/{user_id}")
-def update_person(user_id: str, body: UserUpdateIn, user: CurrentUser = Depends(require_admin)):
+def update_person(user_id: str, body: UserUpdateIn, user: CurrentUser = Depends(require_recent_login)):
     world = World()
     target = world.users.get(user_id)
     if target is None:
@@ -244,7 +244,7 @@ def update_person(user_id: str, body: UserUpdateIn, user: CurrentUser = Depends(
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_access(user_id: str, user: CurrentUser = Depends(require_admin)):
+def remove_access(user_id: str, user: CurrentUser = Depends(require_recent_login)):
     """Remove someone's access (Status Inactive). Refused while they have open tasks."""
     world = World()
     target = world.users.get(user_id)
@@ -274,7 +274,7 @@ def remove_access(user_id: str, user: CurrentUser = Depends(require_admin)):
 
 
 @router.post("/{user_id}/sign-out-everywhere")
-def sign_person_out_everywhere(user_id: str, user: CurrentUser = Depends(require_admin)):
+def sign_person_out_everywhere(user_id: str, user: CurrentUser = Depends(require_recent_login)):
     """Admin only: end every session this person has, on every device (F30).
 
     For a lost laptop or phone, or a session someone else may have. They can sign in
@@ -400,7 +400,7 @@ def list_roles():
 
 
 @roles_router.post("", status_code=status.HTTP_201_CREATED)
-def add_role(body: RoleIn, user: CurrentUser = Depends(require_admin)):
+def add_role(body: RoleIn, user: CurrentUser = Depends(require_recent_login)):
     name = body.name.strip()
     if any(r.name.strip().lower() == name.lower() for r in World().roles.values()):
         raise HTTPException(status.HTTP_409_CONFLICT, "A role with that name already exists")
@@ -410,7 +410,7 @@ def add_role(body: RoleIn, user: CurrentUser = Depends(require_admin)):
 
 
 @roles_router.patch("/{role_id}")
-def update_role(role_id: str, body: RoleUpdateIn, user: CurrentUser = Depends(require_admin)):
+def update_role(role_id: str, body: RoleUpdateIn, user: CurrentUser = Depends(require_recent_login)):
     world = World()
     role = world.roles.get(role_id)
     if role is None:
@@ -436,7 +436,7 @@ FORMER_LAST = "team member"
 
 
 @router.post("/{user_id}/erase")
-def erase_person(user_id: str, user: CurrentUser = Depends(require_admin)):
+def erase_person(user_id: str, user: CurrentUser = Depends(require_recent_login)):
     """Remove a deactivated person's name and email everywhere, for a deletion request.
 
     The Users row stays so the work they did still links to someone, but it is

@@ -28,7 +28,9 @@ change to accounts or settings. Each line says where to do it. Details are in th
 - [ ] `ALLOWED_EMAIL_DOMAIN`: set if every user is on one Google Workspace domain; leave blank if
       partners use other addresses.
 - [ ] `ORG_NAME`, `CONTACT_EMAIL` (an inbox someone reads), `ORG_ADDRESS`.
-
+- [ ] `SECURITY_ALERT_EMAIL`: an NMU inbox that someone reads every working day (for example a
+      shared IT or security address). Leave the `ALERT_` settings at their defaults.
+- [ ] `REAUTH_MAX_AGE_MINUTES` not set (15 is the default) unless NMU decided otherwise.
 ## Railway: cron service variables
 
 - [ ] Only the variables listed in the README's cron section, with its **own**
@@ -81,7 +83,15 @@ Replace `APP` with the live address.
       `airtable_token_too_broad`.
 - [ ] The **Audit** page shows the sign-in day's admin actions.
 - [ ] A test reminder email arrives.
+- [ ] Security alerts reach `SECURITY_ALERT_EMAIL`: with `REMINDERS_DRY_RUN=false`, sign in as a
+      Staff member and open `/api/users` 20 times in a few minutes; one "Access denied" alert
+      arrives. The log has no `alert_send_failed`.
+- [ ] As an admin, wait 15 minutes after signing in, then export a program: the app asks you to
+      sign in again, Google asks for your password, and the export works after.
 - [ ] Everyone signs in again once (the cookie name changed in F29).
+- [ ] After the first deploy with the SHA-256 session cookie (F45), everyone signs in again once,
+      as after rotating `SESSION_SECRET`. A few `session_old_signature` events in the log are
+      expected that day.
 
 ## Every year
 

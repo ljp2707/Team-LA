@@ -2,11 +2,33 @@
 
 export class ApiError extends Error {
   status: number;
+  /** A machine-readable reason, such as "reauth_required". */
+  code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
   }
+}
+
+/**
+ * Sent on window when a sensitive admin action needs a fresh sign-in (findings F44).
+ * ReauthDialog listens for it and offers to sign in again.
+ */
+export const REAUTH_EVENT = "nmu:reauth-required";
+export const REAUTH_REQUIRED = "reauth_required";
+
+/** The "code" of an error answer such as {"detail": {"code": "reauth_required", ...}}. */
+function detailCode(body: unknown): string | null {
+  if (body && typeof body === "object" && "detail" in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (detail && typeof detail === "object" && "code" in detail) {
+      const code = (detail as { code: unknown }).code;
+      if (typeof code === "string") return code;
+    }
+  }
+  return null;
 }
 
 /** Turn FastAPI's error body into one plain sentence. */
@@ -14,6 +36,10 @@ function detailMessage(body: unknown, status: number): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") return detail;
+    if (detail && typeof detail === "object" && "message" in detail) {
+      const message = (detail as { message: unknown }).message;
+      if (typeof message === "string") return message;
+    }
     if (Array.isArray(detail) && detail.length > 0) {
       const first = detail[0] as { msg?: string; loc?: unknown[] };
       const message = (first.msg ?? "Check the form").replace(/^Value error, /, "");
@@ -43,18 +69,22 @@ async function request(path: string, options: RequestInit = {}): Promise<Respons
   }
 
   if (!response.ok) {
-    // A session that ended sends the person back to sign in. /api/me is the
-    // exception, since a 401 there just means nobody is signed in yet.
-    if (response.status === 401 && path !== "/api/me") {
-      window.location.assign("/");
-    }
     let body: unknown = null;
     try {
       body = await response.json();
     } catch {
       body = null;
     }
-    throw new ApiError(response.status, detailMessage(body, response.status));
+    const code = detailCode(body);
+    if (response.status === 401 && code === REAUTH_REQUIRED) {
+      // Still signed in, but this action needs a fresh sign-in first: ask, do not sign out.
+      window.dispatchEvent(new Event(REAUTH_EVENT));
+    } else if (response.status === 401 && path !== "/api/me") {
+      // A session that ended sends the person back to sign in. /api/me is the
+      // exception, since a 401 there just means nobody is signed in yet.
+      window.location.assign("/");
+    }
+    throw new ApiError(response.status, detailMessage(body, response.status), code);
   }
   return response;
 }
