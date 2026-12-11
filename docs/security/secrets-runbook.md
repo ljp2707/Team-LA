@@ -21,8 +21,8 @@ General rules:
 | `SESSION_SECRET` (cron) | Railway cron service | NMU | Nothing (never signs a cookie) | Any time; it must differ from the web one |
 | `AIRTABLE_TOKEN` | Both Railway services | NMU Airtable account | Read and write every record in the base | Yearly, on leak, when its owner leaves |
 | `AIRTABLE_MIGRATION_TOKEN` | A laptop, only while migrating | Whoever migrates | Changing the base's structure | Delete right after each migration |
-| `GOOGLE_CLIENT_SECRET` | Both Railway services | NMU Google Cloud project | With the client ID, impersonating the app's sign-in | Yearly, on leak |
-| `GMAIL_CLIENT_SECRET` (if used) | Both Railway services | NMU Google Cloud project | As above, for the Gmail client | Yearly, on leak |
+| `GOOGLE_CLIENT_SECRET` | Railway web service | NMU Google Cloud project | With the client ID, impersonating the app's sign-in | Yearly, on leak |
+| `GMAIL_CLIENT_SECRET` | Both Railway services, and a laptop while authorizing | NMU Google Cloud project | With the refresh token, sending email as the sender. The Desktop app client | Yearly, on leak |
 | `GMAIL_REFRESH_TOKEN` | Both Railway services | The sender account | Sending email as the sender (not reading it) | On leak, when the sender changes |
 | Calendar feed tokens | Airtable Users > Calendar Feed Token | Each person | That person's task calendar | The person clicks **Reset link** |
 | Railway, GitHub, Google Cloud, Airtable logins | Password managers | NMU | Everything | Use 2-step verification on all of them |
@@ -57,7 +57,8 @@ refuses to start if it is ever set on Railway.
 ### GOOGLE_CLIENT_SECRET (and GMAIL_CLIENT_SECRET)
 
 1. Google Cloud console, **Google Auth Platform > Clients**, open the client, **Add secret**.
-2. Put the new secret on both Railway services. Redeploy both. Check sign in works.
+2. Put the new secret where it is used: `GOOGLE_CLIENT_SECRET` on the web service,
+   `GMAIL_CLIENT_SECRET` on both services. Redeploy. Check sign in works, and send a test email.
 3. Back in the client, **disable**, then delete, the old secret.
 4. A Gmail refresh token made with this client keeps working; if email stops, re-authorize
    Gmail (below).
@@ -66,8 +67,8 @@ refuses to start if it is ever set on Railway.
 
 1. Signed in as the sender, https://myaccount.google.com/connections: remove the app's access.
    This kills the old token at once.
-2. Re-authorize as in the admin runbook, "Re-authorizing Gmail" (`python -m jobs.authorize_gmail`,
-   which asks only for permission to send).
+2. Re-authorize as in the admin runbook, "Re-authorizing Gmail" (`python -m jobs.authorize_gmail`
+   with the Desktop app client, which asks only for permission to send).
 3. Put the new token on both Railway services. Redeploy. Send the test email.
 
 ### Calendar feed tokens

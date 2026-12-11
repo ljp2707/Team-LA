@@ -5,11 +5,12 @@ change to accounts or settings. Each line says where to do it. Details are in th
 
 ## Accounts (all owned by NMU, with 2-step verification)
 
-- [ ] GitHub repository in an NMU organization; maintainers have their own accounts.
+- [ ] NMU's own GitHub repository, imported with GitHub's import tool (README, step 1), not a
+      transfer; maintainers have their own accounts.
 - [ ] Railway project on an NMU account with billing.
 - [ ] Google Cloud project owned by an NMU Google account; the app is **In production** on the
       Audience page (otherwise the Gmail authorization expires every 7 days).
-- [ ] Gmail sender is an NMU address (for example launches@).
+- [ ] The Gmail sender is a separate account used only for sending app email.
 - [ ] Airtable token made from an NMU-owned Airtable account.
 - [ ] In NMU's Google Workspace, 2-Step Verification is enforced for staff.
 
@@ -20,28 +21,36 @@ change to accounts or settings. Each line says where to do it. Details are in th
 - [ ] `SESSION_SECRET`: a new random value of 48+ characters, used nowhere else.
 - [ ] `AIRTABLE_TOKEN`: scopes `data.records:read` and `data.records:write` only, this base only.
 - [ ] `AIRTABLE_MIGRATION_TOKEN` is **not** set (the app refuses to start with it).
-- [ ] `DEV_LOGIN_EMAIL` is not set; `DEV_ALLOW_VIEW_SWITCH` is `false` or not set.
+- [ ] `DEV_LOGIN_EMAIL` is not set; `DEV_ALLOW_VIEW_SWITCH` is `false` (a blank value stops the
+      app).
 - [ ] `CSP_MODE` is not set (enforced is the default). Remove `CSP_MODE=report-only` if present.
 - [ ] `REMINDERS_DRY_RUN=false` only once the Gmail settings are all set and the test email works.
-- [ ] `BOOTSTRAP_ADMIN_EMAILS`: set only for the first sign-in, then removed (the log shows
-      `bootstrap_admins_still_set` until it is).
-- [ ] `ALLOWED_EMAIL_DOMAIN`: set if every user is on one Google Workspace domain; leave blank if
-      partners use other addresses.
+- [ ] `BOOTSTRAP_ADMIN_EMAILS` is not set. The first admin was added to the Users table by hand
+      (README, step 13).
+- [ ] `ALLOWED_EMAIL_DOMAIN` is blank, so partners with their own Google accounts can sign in.
+- [ ] `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` are the Desktop app email client.
+- [ ] **Settings > Deploy**: Healthcheck Path `/api/health`, restart policy On Failure (typed in
+      by hand: Railway stops reading `railway.json` on January 1, 2027).
 - [ ] `ORG_NAME`, `CONTACT_EMAIL` (an inbox someone reads), `ORG_ADDRESS`.
 - [ ] `SECURITY_ALERT_EMAIL`: an NMU inbox that someone reads every working day (for example a
       shared IT or security address). Leave the `ALERT_` settings at their defaults.
 - [ ] `REAUTH_MAX_AGE_MINUTES` not set (15 is the default) unless NMU decided otherwise.
 ## Railway: cron service variables
 
-- [ ] Only the variables listed in the README's cron section, with its **own**
-      `SESSION_SECRET`.
+- [ ] Only the variables in the README, step 12, with its **own** `SESSION_SECRET`.
+- [ ] **Settings > Deploy**, typed in by hand (not from `railway.cron.json`): Custom Start
+      Command `python -m jobs.send_reminders`, Cron Schedule `0 15 * * *`, restart policy Never,
+      no health check, no domain.
 
 ## Google Cloud
 
-- [ ] The sign-in client's authorized redirect URI is exactly
-      `https://YOUR-APP-DOMAIN/auth/callback`; old and localhost URIs removed from the
-      production client.
-- [ ] Gmail authorized with `jobs.authorize_gmail` (send-only).
+- [ ] The sign-in client (Web application) has exactly one redirect URI,
+      `https://YOUR-APP-DOMAIN/auth/callback`. No client in the project has an `http://` link
+      (such as localhost), or Google will not publish the app.
+- [ ] The email client is a separate **Desktop app** client, with no redirect links.
+- [ ] Branding has the home, `/privacy` and `/terms` links, and the app is **Published** (In
+      production).
+- [ ] Gmail authorized with `jobs.authorize_gmail` and the Desktop client (send-only).
 
 ## GitHub
 

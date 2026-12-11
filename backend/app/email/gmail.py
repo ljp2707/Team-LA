@@ -3,13 +3,17 @@
 Why not SMTP: Railway blocks outbound SMTP below its Pro plan, and NMU asked for no
 extra email service. The Gmail API works on any plan.
 
-Setup (see the README section "Set up email"):
+Setup (README, "Deploy from nothing", steps 8 and 10):
 1. Enable the Gmail API on the same Google Cloud project as sign in.
-2. Run `python -m jobs.authorize_gmail` once, signed in as the sender account.
-3. Put the printed token in GMAIL_REFRESH_TOKEN and set GMAIL_SENDER.
+2. Make a separate Desktop app OAuth client; its ID and secret are GMAIL_CLIENT_ID and
+   GMAIL_CLIENT_SECRET.
+3. Run `python -m jobs.authorize_gmail` once, signed in as the sender account.
+4. Put the printed token in GMAIL_REFRESH_TOKEN and set GMAIL_SENDER.
 
-GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET default to the Google sign in client, so one
-OAuth client can do both jobs.
+The refresh token only works with the client it was made with, so GMAIL_CLIENT_ID and
+GMAIL_CLIENT_SECRET must be on every service that sends email. If they are blank, the
+sign in client (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) is used, for tokens made
+before the Desktop client.
 """
 
 from __future__ import annotations
