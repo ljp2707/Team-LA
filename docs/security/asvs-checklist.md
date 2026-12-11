@@ -1,8 +1,9 @@
 # OWASP ASVS 5.0 Level 2 and API Security Top 10
 
 How NMU Programs meets OWASP's Application Security Verification Standard 5.0 at Level 2 and
-the OWASP API Security Top 10 (2023). Checked on 2026-11-20 against the `production-hardening`
-branch. Findings (F1 to F42) are in `findings.md`.
+the OWASP API Security Top 10 (2023), and the OWASP Top 10:2025 at the end. Checked on 2026-11-20
+against the `production-hardening` branch; V7, V9, V11 and V16 alerting updated on 2026-12-10
+(branch `security/reauth-cookie-alerts`). Findings (F1 to F47) are in `findings.md`.
 
 **Status:** **Met**, **Partly** (met with a stated limit), **Gap** (not met; why, and what would
 close it), **N/A** (the app does not have this feature).
@@ -78,7 +79,7 @@ groups. It is not a formal audit; a reviewer should check the code and tests nam
 | Timeouts | Met | 24 hours idle and 7 days absolute (F15) |
 | Termination | Met | Sign out; sign out of all devices; admin "sign out everywhere"; automatic on deactivation, access level change, role removal, erasure (F30) |
 | New session on sign in and privilege change | Met | F31 |
-| Re-authentication before sensitive actions | Gap | Admin actions do not ask the admin to sign in again. **Would close it:** a "recent sign in" check (for example under 15 minutes) on erase, access level changes and sign-out-everywhere, sending the admin through Google with `prompt=login` |
+| Re-authentication before sensitive actions | Met | Adding, changing, removing and erasing people, the admin "sign out everywhere", adding or changing roles and every CSV export need a Google sign-in from the last `REAUTH_MAX_AGE_MINUTES` (15). `require_recent_login` (`auth/deps.py`) answers 401 `reauth_required`; `/auth/reauth` (`auth/reauth.py`) goes back to Google with `prompt=login` and `max_age=0` and needs a fresh `auth_time` for the same account; `next` must be a page inside the app; new session ID after. The access matrix checks every route with an old sign-in (F44) |
 
 ### V8 Authorization
 
@@ -93,7 +94,7 @@ groups. It is not a formal audit; a reviewer should check the code and tests nam
 
 | Requirement area | Status | How |
 |---|---|---|
-| Signed tokens | Partly | The session cookie is signed with HMAC-SHA1 (Starlette's default through itsdangerous) and checked on every request; its content is only trusted for the record ID, and the Session Version allows revocation. HMAC-SHA1 is still sound for signing, but ASVS prefers SHA-256. **Would close it:** a SessionMiddleware subclass with a SHA-256 signer (this signs everyone out once) |
+| Signed tokens | Met | The session cookie is signed with HMAC-SHA256, with HMAC key derivation (`SignedSessionMiddleware` in `security.py`), and checked on every request; its content is only trusted for the record ID, and the Session Version allows revocation. Old SHA-1 cookies count as signed out and are deleted (F45) |
 | JWTs | N/A | The app issues none. Google's ID token is checked by authlib |
 
 ### V10 OAuth and OIDC
@@ -110,7 +111,7 @@ groups. It is not a formal audit; a reviewer should check the code and tests nam
 |---|---|---|
 | Random values | Met | `secrets` for session IDs and calendar tokens; UUID4 for request IDs |
 | Secret strength | Met | `SESSION_SECRET` must be 32+ characters in production (F12) |
-| Algorithms | Partly | See V9 (HMAC-SHA1 cookie signature) |
+| Algorithms | Met | HMAC-SHA256 for the session cookie (F45); TLS through Railway and the libraries. Calendar feed tokens are stored as they are, not hashed: an accepted risk (F47) |
 
 ### V12 Secure communication
 
@@ -156,6 +157,7 @@ groups. It is not a formal audit; a reviewer should check the code and tests nam
 | No sensitive data in logs | Met | Tokens and codes redacted, emails masked, no bodies (F3, F13, F36) |
 | Log format and correlation | Met | JSON lines with request IDs (F36) |
 | Audit trail | Met | Append-only Audit Log with a read-only page (F34, F35) |
+| Alerting | Met | `app/alerts.py` emails `SECURITY_ALERT_EMAIL` on any `audit_write_failed`, and on bursts of unexpected errors, sign-in failures, 403s from one person and 429s; at most one email per kind an hour, with IDs only, sent in the background (F46) |
 | Log retention and protection | Partly | Railway keeps logs for a limited time and anyone with Railway access can read them. **Action:** a log drain to a store NMU controls (`monitoring.md`) |
 | Errors fail safely | Met | Generic message and request ID; Airtable down gives 503 |
 
@@ -178,10 +180,28 @@ N/A: not used.
 | API9 Improper inventory management | Met | One API, one version; every route in `threat-model.md` and the access matrix |
 | API10 Unsafe consumption of APIs | Met | Airtable and Google answers are validated; Airtable links are scheme-checked before display (F7) |
 
+## OWASP Top 10:2025
+
+| Risk | Status | Where it is handled |
+|---|---|---|
+| A01 Broken Access Control | Met | Every route behind a dependency in `auth/deps.py`, rules in `permissions.py`, object checks in the routers; the access matrix (`tests/test_access_matrix.py`) tests every route for seven roles and for an admin with an old sign-in. CSRF: Origin check (`security.py`, F9). SSRF: only fixed hosts are fetched (API7 above). `threat-model.md` section 4 |
+| A02 Security Misconfiguration | Met | Production refuses unsafe settings (`config.py`, F4, F12, F33, F37); headers and enforced CSP (`security.py`, F1, F25 to F28); API docs off (F2); allowed hosts (F14). `production-checklist.md` |
+| A03 Software Supply Chain Failures | Partly | Hash-locked Python and exact npm versions, pinned base images and actions, pip-audit, npm audit, Trivy, Semgrep, secret scan and a weekly CI run (`.github/workflows/ci.yml`, F39 to F43); Dependabot for npm, actions and Docker. Limits: no published SBOM (V15), and Python updates are made by hand with uv (README, "Updating dependencies") |
+| A04 Cryptographic Failures | Met | HMAC-SHA256 session cookie (F45); 32+ character `SESSION_SECRET` (F12); `secrets` for IDs and tokens; HSTS and Secure cookies. Calendar feed tokens stored as plain text in Airtable: accepted risk (F47) |
+| A05 Injection | Met | No Airtable formulas built from user text; React escaping; email templates escape; CSV cells starting with `= + - @` made text (`services/export.py`); log lines cleaned (F36). V1 above |
+| A06 Insecure Design | Met | `threat-model.md`; business rules on the server (last admin, self-demotion, open tasks); rate and nudge limits (F5, F20, F21); re-authentication for sensitive actions (F44) |
+| A07 Authentication Failures | Partly | Google only, Users allow-list, `hd` check (F32), revocable sessions with idle and absolute limits (F15, F29 to F31), re-authentication for sensitive admin actions (F44), sign-in rate limit (F5). Limit: MFA is Google's; NMU must enforce 2-Step Verification (V6) |
+| A08 Software or Data Integrity Failures | Met | Signed session cookie (F45); hash-locked dependencies and digest-pinned images (F39, F40); JSON only, validated by pydantic; append-only audit trail (F34, F35) |
+| A09 Security Logging and Alerting Failures | Partly | Security events (`security_events.py`, F36), audit trail (F34), alert emails (`alerts.py`, F46), `monitoring.md`. Limit: Railway's log retention until NMU adds a log drain (V16) |
+| A10 Mishandling of Exceptional Conditions | Met | `RequestContext` (`security.py`) turns any crash into a plain message with a request ID and an `unexpected_error` event; Airtable down gives 503; sign-in and session checks fail closed (`auth/`); a failed alert email or audit write is logged and never fails the request (F34, F46) |
+
 ## Open items
 
-1. **Re-authentication for sensitive admin actions** (V7). Gap.
-2. **SHA-256 session signature** (V9, V11). Partly.
-3. **MFA** enforced through Google Workspace (V6). Manual, NMU.
-4. **Log drain** to NMU-controlled storage (V16). Manual, NMU.
-5. **Shared rate-limit store** if the app ever runs on more than one instance (V2).
+1. **MFA** enforced through Google Workspace (V6, A07). Manual, NMU.
+2. **Log drain** to NMU-controlled storage (V16, A09). Manual, NMU.
+3. **Shared store** for rate limits and alert counts if the app ever runs on more than one instance (V2).
+4. **SBOM** published with each release (V15, A03). Optional; Trivy can make one.
+5. **Hash calendar feed tokens** if more people get access to the Airtable base (F47).
+
+Closed on 2026-12-10: re-authentication for sensitive admin actions (V7, F44), SHA-256 session
+signature (V9, V11, F45), security alerting (V16, F46).

@@ -45,12 +45,15 @@ logged it.
 | Event | Level | What it means | Act when |
 |---|---|---|---|
 | `sign_in` | INFO | Someone signed in. Fields: `user`, `access_level` | An admin signs in at an odd hour or from an unexpected place |
-| `sign_in_denied` | WARNING | A sign in was refused. `reason`: `not_an_active_user`, `wrong_domain`, `email_not_verified`, `google_error`, `airtable_unreachable`. `email` is masked | More than about 20 an hour, or many for one masked address: someone is trying accounts. `airtable_unreachable`: check Airtable |
+| `sign_in_denied` | WARNING | A sign in was refused. `reason`: `not_an_active_user`, `wrong_domain`, `email_not_verified`, `google_error`, `airtable_unreachable`, and for signing in again `reauth_not_fresh` (Google did not ask for the password again) or `reauth_wrong_account` (a different Google account). `email` is masked | More than about 20 an hour, or many for one masked address: someone is trying accounts. `airtable_unreachable`: check Airtable |
 | `sign_out` | INFO | Someone clicked Sign out | Never on its own |
 | `sign_out_everywhere` | INFO | Someone ended all their sessions | Ask them if it was a lost device; check their recent activity |
 | `session_revoked` | WARNING | A cookie from before "sign out everywhere" (or an access change) was refused | Several for one `user` after they signed out everywhere: someone else may hold a copy of their cookie. Make sure they changed their Google password |
 | `session_ended_inactive_user` | WARNING | A deactivated person's open session was ended | Repeats for the same `user`: they, or someone with their cookie, keep trying |
 | `session_expired` | INFO | A session passed its idle or 7-day limit | Never on its own |
+| `session_old_signature` | INFO | A browser sent a session cookie signed the old SHA-1 way (before F45). It counts as signed out and is deleted | Normal for a day or two after deploying F45, about one per browser. Still appearing weeks later: someone is replaying an old cookie |
+| `reauth_required` | INFO | An admin tried a sensitive action (people, roles, export) with a sign-in older than 15 minutes, and was asked to sign in again. Field: `user` | Normal. Many for one `user` with no `reauth_success` after: someone may be using a left-open session or a copied cookie |
+| `reauth_success` | INFO | An admin signed in again with Google and may now make sensitive changes. Field: `user` | At an odd hour, or for an admin who says they did not: treat as an incident |
 | `access_denied` | WARNING | A 403: wrong role, another program's data, or a request from another website. Fields: `route`, `user`, `client` | More than about 10 in 10 minutes from one `user` or `client`: someone is probing. A steady trickle after a release: a page may be calling a route it should not |
 | `rate_limited` | WARNING | A 429: too many requests | Many from one `client`: an attack or a broken script. Check the nudge and sign-in limits in the README |
 | `request_too_large` | WARNING | A 413: an upload or body over the limit | Many in a row: someone is testing limits |
@@ -59,17 +62,37 @@ logged it.
 | `audit_write_failed` | ERROR | Airtable did not take an Audit Log row. The line has the same details, so the log is the record for it | Always: check Airtable and its API limits. Copy the line into your notes until the table is written again |
 | `bootstrap_admins_still_set` | WARNING | `BOOTSTRAP_ADMIN_EMAILS` is set though an Active Admin exists | Remove the variable on Railway |
 | `unexpected_error` | ERROR | A 500. The line before it has the stack trace | More than a few an hour, or any right after a release |
+| `alert_send_failed` | ERROR | An alert email could not be sent. Fields: `alert` (its kind), `error` (the kind of error only) | Always: the alert itself was missed, so search the log for that event. Usually the Gmail token expired (admin runbook, "When emails stop") |
 
-### Setting up alerts
+### Alert emails from the app
 
-Railway can watch logs for you: **Observability > Alerts** (or a log drain to a tool such
-as Better Stack, Axiom or Datadog, which all read these JSON lines). Start with:
+The app emails `SECURITY_ALERT_EMAIL` (or `CONTACT_EMAIL`) itself (findings F46,
+`backend/app/alerts.py`). Settings and defaults are in the README.
 
-1. Any `audit_write_failed` or `unexpected_error`: notify right away.
-2. `sign_in_denied` more than 20 in an hour: notify.
-3. `access_denied` more than 10 in 10 minutes for one `user` or `client`: notify.
-4. Any `csp_violation` with `"directive":"script-src"`: notify.
-5. Any `session_revoked` more than 3 times in a day for one `user`: notify.
+| Alert | Event | Sent when |
+|---|---|---|
+| An admin action was not recorded in the Audit Log | `audit_write_failed` | Any one |
+| Unexpected errors | `unexpected_error` | 5 in 5 minutes |
+| Sign-in failures | `sign_in_denied` | 10 in 5 minutes |
+| Access denied to one person | `access_denied` | 20 from one `user` (or `client`, signed out) in 5 minutes |
+| Rate limit hits | `rate_limited` | 50 in 5 minutes |
+
+Each kind sends at most one email an hour, and the next one says how many more happened since.
+No other event sends an email: `session_old_signature` and `reauth_required` are normal. The
+email lists request IDs (search the log for them) and record IDs (look them up in Users), never
+names or emails. If the email cannot be sent, the log has `alert_send_failed`. While
+`REMINDERS_DRY_RUN=true` the alert is written to the log (`app.alerts`) instead. The counts are
+in memory, so a restart forgets them.
+
+### More alerts in Railway or a log tool
+
+Railway can watch logs for you too: **Observability > Alerts** (or a log drain to a tool such
+as Better Stack, Axiom or Datadog, which all read these JSON lines). The app's own emails cover
+the list above; add these there:
+
+1. Any `csp_violation` with `"directive":"script-src"`: notify.
+2. Any `session_revoked` more than 3 times in a day for one `user`: notify.
+3. Any `alert_send_failed`: notify, since the app could not tell you itself.
 
 Also turn on Railway's deploy-failure and service-crash emails, and an uptime check on
 `https://YOUR-APP-DOMAIN/api/health` (Railway, UptimeRobot or similar).
