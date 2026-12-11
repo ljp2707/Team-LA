@@ -82,6 +82,9 @@ Replace `APP` with the live address.
 - [ ] The **Audit** page shows the sign-in day's admin actions.
 - [ ] A test reminder email arrives.
 - [ ] Everyone signs in again once (the cookie name changed in F29).
+- [ ] After the first deploy with the SHA-256 session cookie (F45), everyone signs in again once,
+      as after rotating `SESSION_SECRET`. A few `session_old_signature` events in the log are
+      expected that day.
 
 ## Every year
 
