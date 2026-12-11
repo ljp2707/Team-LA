@@ -1,40 +1,208 @@
 # NMU Programs
 
-NMU Programs is where No More Under plans and tracks every new swim program site. An admin picks a template and a Day 1, and the app creates every task with a due date and an owner, so staff only need to look at their own list.
+NMU Programs is where No More Under plans and tracks every new swim program site. An admin picks a template and a Day 1, the app creates every task with a due date and an owner, and staff and partners each see only their own list, with email reminders before things are due.
 
-Airtable holds all the data. Staff never need Airtable seats, because only this app's server talks to Airtable.
+This README is for whoever maintains and deploys the app. Changing the code, running it on your own computer and the security internals are in [docs/development.md](docs/development.md).
 
-## Running the app
+## How the system is built
 
-There are two ways to run the app on your computer. Use one at a time.
+```mermaid
+flowchart LR
+    people["People using the app<br/>(staff, partners, admins)"]
+    subgraph railway["Railway"]
+        web["Web service<br/>React front end + FastAPI back end"]
+        cron["Reminder service<br/>(runs once a day)"]
+    end
+    airtable[("Airtable base")]
+    google["Google sign in"]
+    gmail["Gmail"]
+    calendar["Google Calendar"]
 
-| Way | Use it when | Open this address |
+    people --> web
+    web <--> airtable
+    web <--> google
+    cron --> gmail
+    cron --> airtable
+    airtable -- "Airtable automations" --> calendar
+```
+
+People only ever talk to the web service. Only the back end talks to Airtable, so staff and partners never need an Airtable seat. The web service also sends email through Gmail (welcome, assignment and nudge emails, and security alerts); the diagram shows the daily reminder emails.
+
+| Part | What it is | Where it lives in the repo |
 |---|---|---|
-| Docker | You just want to run or try the app | http://localhost:8080 |
-| Two terminals | You are changing the code and want to see edits right away | http://localhost:5173 |
+| Front end | React website, built with Vite and served by the back end | `frontend/` |
+| Back end | FastAPI (Python) app: the API, sign in, permissions and the built website | `backend/app/` |
+| Database | NMU's Airtable base, read and written only by the back end | `backend/app/airtable/` (field names in `schema.py`), tables in `docs/data-model.md` |
+| Hosting | Railway: one web service and one reminder service, both built from the `Dockerfile` | `Dockerfile`, `railway.json`, `railway.cron.json` |
+| Sign in | Google sign in (OAuth), with the Airtable Users table deciding who gets in | `backend/app/auth/` |
+| Email | The Gmail API over HTTPS (Railway blocks outgoing SMTP below its Pro plan) | `backend/app/email/`, `backend/jobs/send_reminders.py` |
 
-Both need a `.env` file first. Copy `.env.example` to a new file named `.env` in the top folder, then fill it in using the sections below. Never commit this file.
+### The automations
 
-### Docker (one command)
+- **Daily reminder service.** A second Railway service runs `python -m jobs.send_reminders` once a day. It sends the 7-day and due-today emails and custom reminders, and on Mondays the weekly digest. Every email it sends, fails or skips is written to the Airtable **Reminders** table, so running it twice never sends anything twice.
+- **Two Airtable automations for a shared Google Calendar** (optional). "Create calendar event" and "Update calendar event" put each task on a shared NMU calendar and invite the people on it. Airtable runs these, not the app. Setup: [docs/admin-runbook.md](docs/admin-runbook.md), "Google Calendar sync".
+- **Personal calendar feed** (optional). On **My Tasks**, each person can turn on **Sync all my tasks to Google Calendar**. The app serves them a private calendar link that Google Calendar subscribes to. Nothing to set up beyond one Airtable field.
 
-You need [Docker Desktop](https://www.docker.com/products/docker-desktop/), and it must be open.
+**Do not use both calendar options for the same person.** The shared calendar invites them as a guest, so with the feed too they would see every task twice. The feed is simpler and more reliable.
 
-1. From the top folder, run:
+**Airtable automations may not copy with the base.** When you copy the base (step 2), check its **Automations** tab. If the two calendar automations are missing, or came across switched off, set them up again from the runbook.
 
-   ```
-   docker compose up --build
-   ```
+### Technology versions
 
-2. Open http://localhost:8080.
-3. Press `Ctrl+C` to stop.
+Read from `backend/requirements.in`, `backend/requirements-dev.in`, `frontend/package.json`, the `Dockerfile` and CI.
 
-After changing code or `.env`, run the command again.
+| Area | Versions |
+|---|---|
+| Languages | Python 3.12, Node.js 24 (for building the front end) |
+| Back end | fastapi 0.162.7, uvicorn[standard] 0.54.0, pydantic-settings 2.16.3, pyairtable 3.5.1, authlib 1.9.5, httpx 0.28.1, python-multipart 0.0.33, itsdangerous 2.2.0, tzdata 2026.6 |
+| Back end tools (never on the server) | pytest 9.2.0, pytest-cov 7.1.0, google-auth-oauthlib 1.5.0, ruff 0.17.6, pip-audit 2.10.1, zizmor 1.32.0, actionlint-py 1.7.12.25 |
+| Front end | react 18.3.1, react-dom 18.3.1, react-router-dom 7.18.7 |
+| Front end tools | vite 8.3.8, @vitejs/plugin-react 6.3.0, typescript 7.0.2, @playwright/test 1.65.1, @types/react 18.3.31, @types/react-dom 18.3.7 |
 
-### Two terminals (for changing code)
+## How we built it with AI
 
-You need [Python 3.12](https://www.python.org/downloads/) and [Node.js 22](https://nodejs.org/).
+**Tools.**
 
-1. Start the backend in one terminal:
+- **Claude Code** (Claude Opus) wrote the code. The team set the direction, reviewed every change and tested it.
+- **Claude** also helped turn NMU's requirements and sponsor feedback into clear prompts for Claude Code.
+- **Claude design skills** (Emil Kowalski, Impeccable and Taste) guided the interface.
+
+**The rules we gave the agent.**
+
+1. Plan first, and wait for approval before changing anything.
+2. One commit per change.
+3. Every change has tests, and every security control has a test that fails without it.
+4. Never weaken a test to make it pass.
+5. Permissions are enforced on the server, in `backend/app/permissions.py`, and every route is in the access matrix (`backend/tests/test_access_matrix.py`).
+6. Only the back end talks to Airtable, and searches never build Airtable formulas from what people type.
+7. Never log secrets, notes or full email addresses.
+8. Fail closed in production, with every setting in `backend/app/config.py`, `.env.example` and this README.
+9. Write simple, commented code that NMU can maintain.
+10. Stop and ask about Airtable fields, manual steps and decisions.
+11. Work on a branch and open a pull request; never push to `main`.
+
+**How we checked its work.** Every push and pull request runs `.github/workflows/ci.yml`, and a failing job blocks merging. It also runs every Monday, so a newly published vulnerability fails CI even when nothing changed.
+
+| CI job | What it runs |
+|---|---|
+| Backend tests, access matrix, lint and audit | Installs the hash-locked Python packages, runs every backend test with coverage (at least 85%), the access matrix, ruff lint and security rules, and pip-audit on both lock files |
+| Frontend type check, build, audit and browser test | `npm ci`, npm audit, the TypeScript check and build, and the browser test of every page under the enforced Content-Security-Policy |
+| Secret scan (whole history) | gitleaks over every commit |
+| Code scan (Semgrep) | Semgrep's default rules |
+| Docker image build and scan (Trivy) | Builds the image, scans it and the Dockerfile for serious known issues, and checks it starts in production mode and reports healthy |
+| Workflow lint (actionlint, zizmor) | Checks the CI files themselves for mistakes and security problems |
+
+## Deploy from nothing
+
+These steps set NMU Programs up on NMU's own accounts, starting with nothing. Names in quotes, such as "NMU Programs", are only examples: NMU can name things anything.
+
+### Before you start
+
+**Accounts you need**
+
+| Account | What for |
+|---|---|
+| GitHub | NMU's own copy of the code (ideally in an NMU organization) |
+| Airtable | The base, on a plan with automations if you want the shared calendar |
+| An NMU Google account that owns the app | Owns the Google Cloud project (sign in and the Gmail API) |
+| A separate Gmail account, just for sending reminders | The address every app email comes from, for example "nmu.programs@gmail.com" |
+| Railway, Hobby plan | Runs the web and reminder services |
+
+You also need **Python 3.12** and **Git** on one computer, for step 10.
+
+**Values you will collect**
+
+| Value | Step that gives it |
+|---|---|
+| `AIRTABLE_BASE_ID` | 2 |
+| `AIRTABLE_TOKEN` | 3 |
+| `APP_URL` and `FRONTEND_URL` (the Railway address) | 6 |
+| `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | 7 |
+| `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` | 8 |
+| `GMAIL_REFRESH_TOKEN` and `GMAIL_SENDER` | 10 |
+| Two `SESSION_SECRET` values | 11 |
+
+Keep every value in a password manager. Never put them in a document, chat or email.
+
+### Step 1: Copy the repository
+
+NMU makes its own new repository by importing this one. We do not transfer ownership.
+
+1. Signed in to GitHub, open https://github.com/new/import.
+2. Source repository: `https://github.com/ljp2707/Team-LA`.
+3. Owner: NMU's account or organization. Name it anything, for example "nmu-programs". Choose **Private**.
+4. Click **Begin import** and wait for GitHub to finish.
+5. In the new repository, open **Settings > Code security** (called "Code security and analysis" on some accounts) and turn on **Dependabot alerts**, **Secret scanning** and **Push protection**.
+6. Open **Settings > Branches** (or **Rules**) and protect `main`: require a pull request before merging, and require the CI checks to pass. The checks appear in the list once CI has run once.
+
+### Step 2: Copy the Airtable base
+
+1. In Airtable, open NMU's base, click the base name menu, then **Duplicate base**, into NMU's workspace. Include the records.
+2. Open the new base in your browser. The address looks like `airtable.com/appXXXXXXXXXXXXXX/tblYYYY/...`. Copy the part starting with `app` and stop before the next `/`. That is `AIRTABLE_BASE_ID`. If you include the `tbl...` part, the app cannot connect.
+3. Open the **Automations** tab. If NMU uses the shared calendar, check both calendar automations came across (see **The automations** above). Turn off any old reminder automation, so people do not get two emails.
+
+### Step 3: Make the Airtable token
+
+1. Sign in to Airtable as an NMU-owned account (not a person's, because a token stops working when its owner loses access). Open https://airtable.com/create/tokens and click **Create token**.
+2. Name it anything, for example "NMU Programs app".
+3. Scopes: add only `data.records:read` and `data.records:write`.
+4. Access: add only the base from step 2.
+5. Create it and copy the token. That is `AIRTABLE_TOKEN`.
+
+### Step 4: Create the Google Cloud project
+
+1. Sign in to https://console.cloud.google.com with the NMU Google account that will own the app.
+2. Create a project, for example "NMU Programs".
+
+### Step 5: Set up Google Auth Platform
+
+In the project, open **Google Auth Platform**.
+
+1. **Branding:** set the app name (for example "NMU Programs") and a support email. Leave the logo empty: a logo makes Google review the brand. You fill in the links in step 9.
+2. **Audience:** choose **External**.
+3. **Data Access:** add the scopes `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`.
+4. Open **APIs and Services > Library**, search for **Gmail API** and click **Enable**.
+
+### Step 6: Create the Railway web service
+
+1. Sign up at https://railway.com with GitHub, and choose the **Hobby** plan.
+2. **New > GitHub Repository**, and pick NMU's repository from step 1. Allow Railway to see it if asked.
+3. Railway builds the `Dockerfile`. **The first deploy fails**, because no variables are set yet. That is expected.
+4. In the service, open **Settings > Networking** and click **Generate Domain**. The address it gives, with `https://` in front, is `APP_URL` and `FRONTEND_URL`.
+5. Open **Settings > Deploy**. Set **Healthcheck Path** to `/api/health` and the restart policy to **On Failure**.
+
+**Why these are typed in by hand.** Railway no longer reads `railway.json` or `railway.cron.json` for new services: its "Config as Code" is deprecated, and existing services stop reading those files on January 1, 2027. Both files stay in the repository for now, but the settings in steps 6 and 12 must be entered in Railway itself.
+
+### Step 7: Create the Google sign-in client
+
+1. In **Google Auth Platform > Clients**, click **Create client** and choose **Web application**. Name it anything, for example "NMU Programs sign in".
+2. Under **Authorized redirect URIs**, add exactly one: `https://YOUR-APP-ADDRESS/auth/callback`, using the address from step 6, with no slash at the end.
+3. Create it and copy the client ID and secret right away (the secret is only shown in full once). They are `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+Use only `https://` links. Google will not publish an app while any of its clients has an `http://` link, such as one for `localhost`. Developers use their own separate project for that ([docs/development.md](docs/development.md)).
+
+### Step 8: Create the Google email client
+
+1. In **Clients**, click **Create client** again and choose **Desktop app**. Name it anything, for example "NMU Programs email".
+2. Copy its client ID and secret. They are `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
+
+A Desktop app client needs no redirect link (Google always lets it return to the computer it runs on), so the app can still be published.
+
+### Step 9: Publish the app
+
+1. In **Branding**, fill in, with your Railway address:
+   - Application home page: `https://YOUR-APP-ADDRESS/`
+   - Application privacy policy link: `https://YOUR-APP-ADDRESS/privacy`
+   - Application terms of service link: `https://YOUR-APP-ADDRESS/terms`
+2. In **Audience**, click **Publish app**. The status changes to **In production**.
+
+While the app is in **Testing**, only listed test users can sign in, and the Gmail token from step 10 expires every 7 days. Sign in only uses basic scopes, so publishing needs no Google review.
+
+### Step 10: Authorize the sender, on a computer
+
+1. Create the separate Gmail account that will send the app's email, if you have not yet.
+2. Clone NMU's repository: `git clone https://github.com/NMU-ACCOUNT/REPO-NAME.git`, then `cd REPO-NAME`.
+3. Install the back end:
 
    ```
    cd backend
@@ -42,110 +210,193 @@ You need [Python 3.12](https://www.python.org/downloads/) and [Node.js 22](https
    .venv\Scripts\activate          (Windows)
    source .venv/bin/activate       (Mac)
    pip install --require-hashes -r requirements-dev.txt
-   uvicorn app.main:app --reload --port 8000
    ```
 
-   The `python -m venv` and `pip install` lines are only needed the first time.
+4. In the top folder of the repository, copy `.env.example` to a new file named `.env`, and fill in `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` from step 8. (This step only needs those two. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` can go in too, but are not used here.)
+5. From `backend`, run `python -m jobs.authorize_gmail`. A browser opens.
+6. Sign in as the **sender** Gmail account. On "Google hasn't verified this app", click **Advanced**, then **Go to** the app name, and allow sending email. This screen appears once, only for the sender, because sending email is a sensitive scope. People signing in to the app never see it.
+7. The terminal prints `GMAIL_REFRESH_TOKEN=...`. Save that value as `GMAIL_REFRESH_TOKEN`, and the sender's address as `GMAIL_SENDER`.
+8. Delete the `.env` file when you are done, or keep it only on that computer.
 
-2. Start the frontend in a second terminal:
+The refresh token stops working if the sender changes their password, removes the app's access in their Google account, or does not use it for 6 months (the daily job uses it, so that should not happen). To fix it, or to change the sender, run this step again.
+
+### Step 11: Set the web service variables
+
+1. Make two different `SESSION_SECRET` values, one for each service: run `python -c "import secrets; print(secrets.token_urlsafe(48))"` twice.
+2. In Railway, open the web service, then **Variables > Raw Editor**, paste this block and fill in every value:
 
    ```
-   cd frontend
-   npm install
-   npm run dev
+   ENV="production"
+   APP_URL="https://your-app-name.up.railway.app"
+   FRONTEND_URL="https://your-app-name.up.railway.app"
+   SESSION_SECRET=""
+   AIRTABLE_TOKEN=""
+   AIRTABLE_BASE_ID=""
+   GOOGLE_CLIENT_ID=""
+   GOOGLE_CLIENT_SECRET=""
+   ALLOWED_EMAIL_DOMAIN=""
+   DEV_ALLOW_VIEW_SWITCH="false"
+   GMAIL_SENDER=""
+   GMAIL_CLIENT_ID=""
+   GMAIL_CLIENT_SECRET=""
+   GMAIL_REFRESH_TOKEN=""
+   REMINDERS_DRY_RUN="false"
+   ORG_NAME="No More Under"
+   CONTACT_EMAIL=""
+   ORG_ADDRESS=""
+   SECURITY_ALERT_EMAIL=""
    ```
 
-   The `npm install` line is only needed the first time.
+3. Save the variables, then click **Deploy**.
 
-3. Open http://localhost:5173. Do not open port 8000 in your browser.
-4. Press `Ctrl+C` in each terminal to stop.
+- `DEV_ALLOW_VIEW_SWITCH` must say `"false"`. Blank is not a valid true or false, so the app stops.
+- `ALLOWED_EMAIL_DOMAIN` stays blank, so partners with their own Google accounts can sign in. The Airtable Users table decides who gets in.
+- `CONTACT_EMAIL` is an NMU inbox someone reads (privacy questions, "stop emailing me" replies). `SECURITY_ALERT_EMAIL` is where security alerts go; if blank, they go to `CONTACT_EMAIL`.
 
-Frontend edits appear right away, and the backend restarts itself when its code changes. After changing `.env`, restart the backend yourself.
+**Production refuses to start**, and the deploy log names the setting to fix, if:
 
-### If something else is using a port
+- `SESSION_SECRET` is blank, the example placeholder, or shorter than 32 characters
+- `APP_URL` or `FRONTEND_URL` does not start with `https://`
+- `DEV_LOGIN_EMAIL` is set
+- `DEV_ALLOW_VIEW_SWITCH` is `true`
+- `AIRTABLE_MIGRATION_TOKEN` is set
+- `REMINDERS_DRY_RUN` is `false` but `GMAIL_SENDER`, `GMAIL_REFRESH_TOKEN`, or a Gmail client ID and secret (`GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`, or else `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`) is missing
+- a setting has the wrong kind of value: `CSP_MODE` other than `enforce`, `report-only` or `off`; a number setting that is not a whole number of at least 1; or a true or false setting that is anything else (including blank)
 
-Port 8000 must be free for the two terminals way, and port 8080 for Docker. If you see `{"detail":"Not Found"}` or a different app, run `docker ps` to see what else is running, then stop it with `docker stop NAME`.
+Any `https://` `APP_URL` counts as production, even if `ENV` is missing.
 
-### Running the tests
+### Step 12: Create the reminder service
 
-From the `backend` folder, with `.venv` activated, run `pytest`.
+1. In the same Railway project, click **Add** (or **Create**) **> GitHub Repository** and pick the same repository.
+2. Open the new service's **Settings > Deploy**:
+   - **Custom Start Command:** `python -m jobs.send_reminders`
+   - **Cron Schedule:** `0 15 * * *`
+   - **Restart policy:** **Never**
+   - No health check, and do not generate a domain.
+3. Open **Variables > Raw Editor**, paste this block, fill it in with the **second** `SESSION_SECRET` and the same other values as the web service, then **Deploy**:
 
-## Testing without Google
+   ```
+   ENV="production"
+   APP_URL="https://your-app-name.up.railway.app"
+   FRONTEND_URL="https://your-app-name.up.railway.app"
+   SESSION_SECRET=""
+   AIRTABLE_TOKEN=""
+   AIRTABLE_BASE_ID=""
+   GMAIL_SENDER=""
+   GMAIL_CLIENT_ID=""
+   GMAIL_CLIENT_SECRET=""
+   GMAIL_REFRESH_TOKEN=""
+   REMINDERS_DRY_RUN="false"
+   ORG_NAME="No More Under"
+   CONTACT_EMAIL=""
+   ORG_ADDRESS=""
+   ```
 
-Google sign in needs a Google OAuth client. Until you have one, you can test locally with just Airtable:
+**The schedule, in plain words.** `0 15 * * *` means minute 0 of hour 15, every day. Railway uses UTC, so that is 3 PM UTC: 8 AM Pacific in summer and 7 AM in winter.
 
-1. In `.env`, set `DEV_LOGIN_EMAIL` to an email from the Airtable Users table. That person must be Active.
-2. Restart the app.
-3. Click **Sign in with Google**. It skips Google and signs you in as that person.
+The reminder service gets its own `SESSION_SECRET` and only the variables it uses. It never signs anyone in, so a leak from it cannot be used to forge a sign in. `APP_URL` and `FRONTEND_URL` are there for the links in emails.
 
-To test as someone else, change the email and restart the app, then sign out and back in. Setting `DEV_ALLOW_VIEW_SWITCH=true` also lets you flip between admin and staff views.
+### Step 13: First sign in
 
-This only works on localhost. The app refuses to start if `DEV_LOGIN_EMAIL` is set in production, so never add it to Railway.
+1. **Before signing in,** open the Airtable **Users** table and check there is a row with your Google email in **Email Address**, **Status** `Active` and **Access Level** `Admin`. Add it if it is missing.
+2. Open your Railway address and click **Sign in with Google**.
+3. Go to **Users and roles > Add a person** and add the team. Each new person gets a welcome email.
+4. Check the welcome email arrived. If not, see "When emails stop" in [docs/admin-runbook.md](docs/admin-runbook.md).
 
-## Create the Airtable token
+Then work through [docs/security/production-checklist.md](docs/security/production-checklist.md).
 
-1. Go to https://airtable.com/create/tokens and choose **Create token**.
-2. Add only two scopes: `data.records:read` and `data.records:write`. That is all the app needs. Without the schema scopes, a leaked token cannot add, rename or delete fields or tables (findings F37). In production the app checks at startup and logs an `airtable_token_too_broad` warning if its token can read the base's structure.
-3. Under **Access**, add the NMU base.
-4. Copy the token into `AIRTABLE_TOKEN`.
+### Step 14: Calendar sync (optional)
 
-A token belongs to the person who made it and has that person's access, so:
+The personal calendar feed works as soon as the app is live. For the shared calendar instead, follow "Google Calendar sync (Airtable automations)" in [docs/admin-runbook.md](docs/admin-runbook.md). Do not use both for the same people.
 
-- Each developer should make their own token for their own `.env`. Do not pass tokens around. `.env` is never saved to GitHub, so teammates need to create their own copy.
-- The live app needs one token, set in Railway. Make it from an NMU-owned account, not a person's or a student's, because it stops working if that person loses access to the base.
-- Staff using the app never need a token or an Airtable seat.
+## Environment variables
 
-To find the base ID, open the base in your browser. The address looks like `airtable.com/appXXXXXXXXXXXXXX/...`. The part starting with `app` goes in `AIRTABLE_BASE_ID`. Copy only that part, and stop before the next `/`. If you include the `tbl...` part after it, the app cannot connect.
+Every variable the app reads (`backend/app/config.py`). Names only: never put values in this repository. **Web** is the web service, **Reminder** is the reminder service, **Laptop** means only on a computer, never on Railway. "Optional" means leave it out to use the default.
 
-## Create the Google sign in client
+| Variable | What it is | Where |
+|---|---|---|
+| `ENV` | `production` on Railway | Web, Reminder |
+| `APP_URL` | The app's https address | Web, Reminder |
+| `FRONTEND_URL` | The website's address; the same as `APP_URL` on Railway | Web, Reminder |
+| `SESSION_SECRET` | Signs the sign-in cookie. 32+ random characters, different on each service. Changing it signs everyone out | Web, Reminder |
+| `SESSION_IDLE_HOURS` | Optional. Sign out after this many hours unused (24) | Web |
+| `REAUTH_MAX_AGE_MINUTES` | Optional. How recent a sign in must be for sensitive admin changes and exports (15) | Web |
+| `AIRTABLE_TOKEN` | The app's Airtable token: `data.records:read` and `data.records:write` only | Web, Reminder |
+| `AIRTABLE_BASE_ID` | The base, starting with `app` | Web, Reminder |
+| `AIRTABLE_MIGRATION_TOKEN` | A short-lived token for changing the base's structure. Production refuses to start with it | Laptop |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google sign-in client (step 7) | Web |
+| `ALLOWED_EMAIL_DOMAIN` | Leave blank, so partners can sign in | Web |
+| `APP_TIMEZONE` | Optional. Time zone for dates and the daily job (`America/Los_Angeles`) | Web, Reminder |
+| `CSP_MODE` | Optional. The Content-Security-Policy: `enforce` (default), `report-only` or `off` | Web |
+| `ALLOWED_HOSTS` | Optional. Extra host names, comma separated, such as a custom domain | Web |
+| `FORWARDED_ALLOW_IPS` | Optional. Which proxies to trust (`*`, right for Railway) | Web |
+| `DEV_ALLOW_VIEW_SWITCH` | `false` on Railway. `true` lets anyone use admin view, on a laptop only | Web (`false`), Laptop |
+| `DEV_LOGIN_EMAIL` | Signs in without Google. Production refuses to start with it | Laptop |
+| `GMAIL_SENDER` | The address emails come from | Web, Reminder |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | The Desktop app email client (step 8) | Web, Reminder, Laptop (step 10) |
+| `GMAIL_REFRESH_TOKEN` | Lets the app send as the sender (step 10) | Web, Reminder |
+| `REMINDERS_DRY_RUN` | `true` only logs emails; `false` sends them | Web, Reminder |
+| `ORG_NAME` | Who runs the app, on the Privacy and Terms pages and every email | Web, Reminder |
+| `CONTACT_EMAIL` | Where privacy questions and data requests go | Web, Reminder |
+| `ORG_ADDRESS` | NMU's mailing address, one line, in every email | Web, Reminder |
+| `SECURITY_ALERT_EMAIL` | Where security alert emails go (blank means `CONTACT_EMAIL`) | Web |
+| `ALERT_WINDOW_MINUTES`, `ALERT_REPEAT_MINUTES`, `ALERT_UNEXPECTED_ERRORS`, `ALERT_SIGN_IN_FAILURES`, `ALERT_ACCESS_DENIED_PER_PERSON`, `ALERT_RATE_LIMITED` | Optional. When a security alert is sent (5, 60, 5, 10, 20, 50) | Web |
 
-Google now calls this part of the console **Google Auth Platform**.
+`.env.example` has the same list with notes, for a laptop.
 
-1. Sign in to https://console.cloud.google.com with the Google account that will own the app (for now avanthi.arun@gmail.com, and an NMU-owned account at handoff). Create a project named **NMU Launches**.
-2. Open **Google Auth Platform**, then **Branding**. Set the app name to **NMU Launches** and choose a support email. Leave the logo empty, because a logo triggers brand verification. Once the app is deployed, also fill in **Application home page** (`https://YOUR-APP-DOMAIN/`), **Application privacy policy link** (`https://YOUR-APP-DOMAIN/privacy`) and **Application terms of service link** (`https://YOUR-APP-DOMAIN/terms`). Google expects these for an app that is In production.
-3. **Audience:** choose **External**.
-4. **Data Access:** add the `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile` scopes.
-5. **Clients**, then **Create client**, then **Web application**. Under **Authorized redirect URIs**, add these, matching exactly with no trailing slash except on the last one:
-   - `http://localhost:8000/auth/callback` for the two-terminal setup
-   - `http://localhost:8080/auth/callback` for Docker
-   - `https://YOUR-RAILWAY-DOMAIN/auth/callback` for production
-   - `http://localhost:8765/` for the one-time Gmail authorization in **Set up email**, where the trailing slash is required
-6. Copy the client ID and the secret right away, because the secret is only shown in full once. Put them in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-7. **Audience**, then **Publish app**, to set the status to **In production**. Sign in only uses basic scopes, so no verification is needed. In Testing mode only listed test users can sign in. Publishing also stops the Gmail refresh token from expiring every 7 days.
-8. Leave `ALLOWED_EMAIL_DOMAIN` blank. Any Google account can try to sign in, and the Airtable Users table decides who gets in. Partners use their own Google accounts, so a domain would lock them out. If you ever do set it (for example `nomoreunder.org`), only accounts that NMU's Google Workspace manages can sign in: the email must end in that domain **and** Google must say the account belongs to that Workspace (its `hd` claim), so a personal Google account made with a work address is refused (findings F32).
+## If sign in does not work
 
-When the backend starts, it prints the redirect URI it uses, for example `Google sign in redirect URI: http://localhost:8000/auth/callback`. That exact address must be on the client. In developer mode, admins can also see it on **Users and roles > System**.
-
-`BOOTSTRAP_ADMIN_EMAILS` makes sure the first admin can get in: if one of those emails has no row in the Users table, signing in creates an Active Admin row for it. An existing row is never changed.
+When the web service starts, its log prints the redirect URI it uses, for example `Google sign in redirect URI: https://your-app-name.up.railway.app/auth/callback`.
 
 | What you see | Fix |
 |---|---|
-| `Error 400: redirect_uri_mismatch` | The URI the server logged on startup is not on the client. Add it exactly. Changes can take a few minutes to apply. |
-| `Error 401: invalid_client` | The client ID or secret is wrong or still the placeholder. |
-| `Access blocked: app has not completed verification` or `access_denied` | The app is still in Testing. Publish it, or add the person as a test user. |
-| `mismatching_state` / sent back to Not Authorized with `reason=google` | The sign in started on `127.0.0.1` and finished on `localhost`, or the other way round. Always open `http://localhost:5173` (or `:8080`). |
-| "You do not have access yet" | That Google email has no Active row in Users. Add the row, or sign in with the right account. |
+| `Error 400: redirect_uri_mismatch` | The URI in the log is not on the sign-in client. Add it exactly (step 7). Changes can take a few minutes |
+| `Error 401: invalid_client` | `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is wrong, or still the placeholder |
+| `Access blocked: app has not completed verification`, or `access_denied` | The app is still in Testing. Publish it (step 9) |
+| `mismatching_state`, or sent back to Not Authorized with `reason=google` | The sign in started on one address and finished on another (for example `127.0.0.1` and `localhost`, or an old domain). Always use the `APP_URL` address |
+| "You do not have access yet" | That Google email has no Active row in the Users table. Add the row, or sign in with the right account |
 
-## Set up email
+## Maintaining the app
 
-All email (reminders, the weekly digest, assignment and welcome emails) goes through the Gmail API. Railway blocks outbound SMTP below its Pro plan, and the Gmail API works over HTTPS on any plan.
+### People and roles
 
-1. In the same Google Cloud project, open **APIs and Services**, then **Library**, then **Gmail API**, and click **Enable**.
-2. Make sure `http://localhost:8765/` is on the OAuth client's redirect URIs, and that the app is **In production** (Audience page).
-3. On your computer, with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, run `python -m jobs.authorize_gmail` from `backend`. Sign in as the account that should send the emails (for now avanthi.arun@gmail.com, and later an NMU-owned account), then click through the unverified-app screen (**Advanced**, then **Go to NMU Launches**). This screen appears once, only for the sender, because `gmail.send` is a sensitive scope. Staff signing in never see it.
-4. Put the printed token in `GMAIL_REFRESH_TOKEN`, set `GMAIL_SENDER` to that same address, and set `REMINDERS_DRY_RUN=false`.
-5. Run the app on your computer in developer mode (`DEV_ALLOW_VIEW_SWITCH=true`), go to **Users and roles**, then **System**, then **Send me a test email**. The System box only shows in developer mode, never in production.
-6. When the app is deployed later, set these variables on the Railway web service. The cron service needs only some of them, with its own `SESSION_SECRET` (see **The reminder cron service** below).
-7. To change the sender later, run step 3 again with the new account and replace both variables.
-8. The refresh token stops working if the sender changes their Google password, revokes access, or does not use it for 6 months. The daily job uses it, so the last case should not happen.
+Admins add people on **Users and roles > Add a person**. The new person gets a welcome email and can then click **Sign in with Google**, with no password to set. **Edit > Deactivate** stops someone signing in. Before deactivating someone, use **Hand off tasks** to move their open tasks to someone else.
 
-**Trying the reminder job.** From `backend`, `python -m jobs.send_reminders --dry-run --date 2026-11-09` prints every email that would go out that day. `--only weekly`, `--only auto` or `--only custom` limits it to one kind. The job writes a Reminders row for every email it sends, fails or skips, so running it twice never sends anything twice. It exits with an error if any email failed.
+You can also do this straight in the Airtable **Users** table: a row with their Google email as Email Address, First Name, Last Name, Status **Active** and an Access Level lets them in, and Status **Inactive** keeps them out.
 
-**Decision for NMU: overdue follow-up.** The midterm left open what happens after a task goes overdue. For now, overdue tasks are listed first in the Monday weekly digest, and there is no separate overdue email. This is the `OVERDUE_FOLLOW_UP` constant in `backend/app/services/reminders.py`.
+Each person's **Access Level** sets what they can do:
 
-## Updating the Airtable base
+| Access Level | Starts in | Notes |
+|---|---|---|
+| Admin | Admin view | Full access |
+| Staff | Staff view | Can update their own tasks |
+| Viewer | Staff view | Read only |
+| Partner | Partner view | Sees only the programs they are added to, and updates their own tasks. Never sees internal notes or history |
+| Blank or anything else | Staff view | Read only |
 
-The app needs some fields and tables the original base did not have: the Links, Reminders, Template Versions and Audit Log tables, and fields such as Due Date Override and One-off on tasks, Program Name and Duration on sessions, and Session Version on Users (it lets the app sign someone out on every device; findings F30). A script adds them. It only adds; it never changes or deletes existing fields or rows.
+Admins can use the switch in the sidebar to see the app exactly as staff do. While in staff view they have staff permissions, on the server as well as on screen. Changes to someone's Status or Access Level in Airtable apply within about 30 seconds, with no need to sign in again.
+
+Adding, changing or removing people, changing roles and exporting ask an admin to sign in with Google again if their sign in is older than 15 minutes. See [docs/admin-runbook.md](docs/admin-runbook.md), "Signing in again".
+
+### How the app reads Airtable
+
+Airtable answers at most 5 requests a second per base and sends 100 rows per request, so loading every table straight from Airtable takes several seconds. To keep pages quick, the server keeps a copy of each table in memory. All of this is in `backend/app/airtable/client.py`.
+
+- **On start,** the server fetches every table in the background, so the first sign in does not wait.
+- **A copy under 30 seconds old** is used as is.
+- **A copy between 30 seconds and 5 minutes old** is shown straight away, and a fresh one is fetched in the background for the next page. After 5 minutes with nobody using the app, the next page waits for Airtable (a few seconds).
+- **Only one download of a table runs at a time.** Other requests for it wait for that one.
+- **Every request to Airtable waits its turn,** at most 4 a second, so the base is never locked out for going over the limit.
+
+**Edits made in the app show right away.** After a write, the rows Airtable sends back go straight into that table's copy, and the tables that were changed are fetched again in the background a second later.
+
+**Edits made directly in Airtable** show within about 30 seconds. Sometimes the first page after that still shows the old copy, and the page after it shows the change.
+
+**Fields that come from another table.** Some fields are filled in by Airtable from a different table. For example, a task's due date follows its program's Day 1, and a site's name includes its region. So when one table is edited, the app also throws away its copy of any table that takes fields from it. `DEPENDS_ON_WRITES_TO` in `client.py` lists these, for example "after editing Session, fetch Work again". If you make the app read a new formula, lookup or linked field that comes from another table, add that pair to the list. Otherwise that field can show its old value for about a second after an edit, until the background refresh catches up.
+
+### Updating the Airtable base
+
+The app needs some fields and tables the original base did not have: the Links, Reminders, Template Versions and Audit Log tables, and fields such as Due Date Override and One-off on tasks, Program Name and Duration on sessions, Session Version on Users (it lets the app sign someone out on every device; findings F30) and Calendar Feed Token on Users. A script adds them. It only adds; it never changes or deletes existing fields or rows.
 
 This script, and `jobs.dump_schema`, need a **separate, short-lived token**, never the app's own (findings F37):
 
@@ -156,15 +407,34 @@ This script, and `jobs.dump_schema`, need a **separate, short-lived token**, nev
 5. `python -m jobs.dump_schema` rewrites `docs/airtable-schema.md` from the live base, so you can check the result.
 6. **Delete the migration token** in Airtable and remove it from `.env`.
 
-On a test base only, `python -m jobs.seed_demo --yes-this-is-a-test-base` adds demo people, sites, templates and programs, all with `@example.org` emails. It refuses to run in production, and refuses to run twice.
+`docs/data-model.md` explains every table and field the app uses. Renaming or deleting one of them breaks the parts of the app that use it.
 
-`docs/data-model.md` explains every table and field the app uses.
+### Reminders
 
-## Checks before a commit
+The reminder service sends, once a day, the 7-day and due-today emails and custom reminders, and on Mondays the weekly digest. Check the Airtable **Reminders** table for what went out, failed or was skipped. Reading the logs, trying the job and fixing emails that stop: [docs/admin-runbook.md](docs/admin-runbook.md).
 
-From `backend`: `python -m pytest` (includes the access matrix and `ruff check .`, the lint and security rules in `backend/ruff.toml`). From `frontend`: `npm run build` (type check and build) and `npm run test:e2e` (every page in a real browser under the enforced CSP). CI runs all of these plus dependency, secret and code scans on every push and pull request (`.github/workflows/ci.yml`).
+**Decision for NMU: overdue follow-up.** The midterm left open what happens after a task goes overdue. For now, overdue tasks are listed first in the Monday weekly digest, and there is no separate overdue email. This is the `OVERDUE_FOLLOW_UP` constant in `backend/app/services/reminders.py`.
 
-## Updating dependencies
+### Deploying changes
+
+Every merge to `main` deploys both Railway services automatically, usually within a few minutes. After changing a variable in Railway, click **Deploy** if it asks, so the services pick up the new value. Rolling back is in [docs/admin-runbook.md](docs/admin-runbook.md).
+
+If you add a custom domain, change `APP_URL` and `FRONTEND_URL` to it (or add it to `ALLOWED_HOSTS`), and add its `/auth/callback` link to the sign-in client. The app refuses requests for host names it does not know.
+
+### Security, in short
+
+- Sign in only with Google; the Airtable Users table decides who gets in. Sessions are a signed cookie that ends after 24 idle hours or 7 days. Sensitive admin changes need a recent sign in.
+- Every API route checks permissions on the server, and the access matrix test checks every route for every role.
+- An enforced Content-Security-Policy, other security headers, checks that changes come from this site, rate limits and request size limits.
+- An append-only audit trail of admin changes, JSON security logs, and alert emails when something looks wrong. Every response has an `X-Request-ID`; ask for it when someone reports a problem.
+
+Details: [SECURITY.md](SECURITY.md) (how to report a problem, and the overview), [docs/security/](docs/security/) (threat model, findings, checklists, monitoring, incident response, secrets and backups) and the security section of [docs/development.md](docs/development.md).
+
+### Checks before a commit
+
+From `backend`: `python -m pytest` (every test, the access matrix and `ruff check .`). From `frontend`: `npm run build` (type check and build) and `npm run test:e2e` (the browser test). CI runs all of these plus the scans above. More in [docs/development.md](docs/development.md).
+
+### Updating dependencies
 
 Every dependency is pinned to an exact version, and the Python ones to exact file hashes too, so a build always installs exactly what was tested and a tampered package fails the install (findings F39).
 
@@ -184,167 +454,37 @@ Every dependency is pinned to an exact version, and the Python ones to exact fil
   2. Run `pip-audit` on both locks, the backend tests and the access matrix, then open a pull request.
   3. Close Dependabot's pull request with a comment linking to yours (for example #13).
 
-## How the app reads Airtable
-
-Airtable answers at most 5 requests a second per base and sends 100 rows per request, so loading every table straight from Airtable takes several seconds. To keep pages quick, the server keeps a copy of each table in memory. All of this is in `backend/app/airtable/client.py`.
-
-- **On start,** the server fetches every table in the background, so the first sign in does not wait.
-- **A copy under 30 seconds old** is used as is.
-- **A copy between 30 seconds and 5 minutes old** is shown straight away, and a fresh one is fetched in the background for the next page. After 5 minutes with nobody using the app, the next page waits for Airtable (a few seconds).
-- **Only one download of a table runs at a time.** Other requests for it wait for that one.
-- **Every request to Airtable waits its turn,** at most 4 a second, so the base is never locked out for going over the limit.
-
-**Edits made in the app show right away.** After a write, the rows Airtable sends back go straight into that table's copy, and the tables that were changed are fetched again in the background a second later.
-
-**Edits made directly in Airtable** show within about 30 seconds. Sometimes the first page after that still shows the old copy, and the page after it shows the change.
-
-**Fields that come from another table.** Some fields are filled in by Airtable from a different table. For example, a task's due date follows its program's Day 1, and a site's name includes its region. So when one table is edited, the app also throws away its copy of any table that takes fields from it. `DEPENDS_ON_WRITES_TO` in `client.py` lists these, for example "after editing Session, fetch Work again". If you make the app read a new formula, lookup or linked field that comes from another table, add that pair to the list. Otherwise that field can show its old value for about a second after an edit, until the background refresh catches up.
-
-## Adding and removing people
-
-Admins add people on **Users and roles > Add a person**. The new person gets a welcome email and can then click **Sign in with Google**, with no password to set. **Edit > Deactivate** stops someone signing in. Before deactivating someone, use **Hand off tasks** to move their open tasks to someone else.
-
-The API also has a stricter **remove access** (`DELETE /api/users/{id}`), which sets Status to Inactive but is refused while the person still has open tasks, and `POST /api/tasks/reassign` to move chosen open tasks to one active person. These came from the user management prototype and have no buttons in the app yet.
-
-You can also do this straight in the Airtable **Users** table: a row with their Google email as Email Address, First Name, Last Name, Status **Active** and an Access Level lets them in, and Status **Inactive** keeps them out. Changes apply within about 30 seconds (see **How the app reads Airtable**).
-
-## Deploy on Railway
-
-Once this is set up, every push to the `main` branch on GitHub updates the live site automatically, usually within a few minutes. Changes on your own computer do not go live until they are pushed.
-
-The live site needs real Google sign in, because the test login only works on your own computer. Nobody can sign in there until `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
-
-**The web app**
-
-1. In Railway, choose **New Project > Deploy from GitHub repo** and pick this repo. Railway reads `railway.json` and builds the `Dockerfile`.
-2. Under **Variables**, add everything from `.env.example`, with these production values:
-   - `ENV=production`
-   - `SESSION_SECRET`: a new random string of at least 32 characters. The app will not start without one. You can make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
-   - `DEV_ALLOW_VIEW_SWITCH=false`. The app refuses to start with it `true` in production.
-   - `DEV_LOGIN_EMAIL`: leave this out or blank
-
-   An `https` `APP_URL` always runs in production mode, even if `ENV` is missing, so the secret check and the Secure cookie cannot be turned off by accident. In production the session cookie is called `__Host-nmu_session`: browsers only accept that name on a Secure cookie with `Path=/` and no Domain, so no other site on a shared domain such as `up.railway.app` can set or replace it. On localhost it stays `nmu_session`. **The first deploy with this change signs everyone out once**; the old `nmu_session` cookie is deleted the next time a browser sends it. The cookie is signed with HMAC-SHA256 (findings F45). **The first deploy with SHA-256 signing also signs everyone out once**, just like changing `SESSION_SECRET`: a cookie signed the old SHA-1 way counts as signed out, the person signs in again with Google, and the log shows one `session_old_signature` event per browser. In production the interactive API docs (`/docs`, `/redoc`, `/openapi.json`) are turned off; they stay on for local development.
-
-   **Security headers and limits.** Every response carries `nosniff`, `X-Frame-Options: DENY`, a Referrer-Policy, a Permissions-Policy, `Cross-Origin-Opener-Policy: same-origin` (other sites' windows cannot reach into ours), `Cross-Origin-Resource-Policy: same-origin` (other sites cannot load our answers or files into their pages) and `X-Permitted-Cross-Domain-Policies: none`. The Dockerfile starts uvicorn with `--no-server-header`, so answers do not name the web server or its version (Railway's own proxy may still add a `server: railway-edge` header, which says nothing about the app). Production also sends `Strict-Transport-Security: max-age=31536000; includeSubDomains`, so browsers only ever use https. API and sign-in answers carry `Cache-Control: no-store`, so browsers and proxies keep no copy of people's data (`/api/health` and `/api/public/*` are the exceptions). The headers are on every answer, errors included. A Content-Security-Policy is controlled by `CSP_MODE`:
-   - `enforce` (the default) makes browsers block anything outside the policy.
-   - `report-only` sends it as `Content-Security-Policy-Report-Only`, so browsers only report what it would block. Use it briefly to try a policy change on the live site, then go back to `enforce`.
-   - `off` sends nothing.
-
-   The policy allows only the app's own scripts, styles, fonts and images (plus `data:` images for the drop-down arrow), no inline scripts or styles and no `eval`, nothing from any other site, and forms that post to the app itself or to Google sign-in. Production adds `upgrade-insecure-requests`. Fonts (Bricolage Grotesque and Figtree) are self-hosted in `/fonts` under the SIL Open Font License 1.1, whose text ships next to them, so pages never contact Google Fonts. If the app ever has to load something from another site, add that site to `CSP_DIRECTIVES` in `backend/app/security.py` and update `backend/tests/test_csp_policy.py`, which fails on any change to the policy.
-
-   **CSP reports.** The policy tells browsers to report anything it blocks (or, in report-only mode, would block) to `POST /api/security/csp-report`. Each report becomes one Railway log line such as `CSP violation: directive=script-src-elem blocked=https://evil.example page=/tasks/recT2`: the rule, only the site or kind of thing blocked, and only the page path. Nothing else from the report is kept, so no names, emails, query strings or code samples reach the log. The endpoint accepts both report formats browsers use, takes up to 64 KB and 20 reports per request, and is limited to 30 requests a minute per address. It is the one change route without the Origin check below, because browsers send reports on their own and it changes nothing.
-
-   **Browser test.** `cd frontend && npm run test:e2e` builds the app and opens every page in Chromium as an admin, a staff member and a partner, with the policy enforced, including the Nudge and Delete task dialogs and the My Tasks filters. It fails on any CSP violation, console error, uncaught error or failed request, and checks the self-hosted fonts load. It uses the fake Airtable from the backend tests (`backend/tests/e2e_server.py`), so it never touches real data. The first time, run `npx playwright install chromium`. Run it after any frontend change that loads something new.
-
-   **Changes must come from this site (CSRF).** POST, PUT, PATCH and DELETE on `/api` and `/auth` are refused with a 403 unless the browser's `Origin` header (or `Referer`, if there is no `Origin`) is `APP_URL` or `FRONTEND_URL`. Browsers always send one of these, so this only stops other websites and scripts that send neither. In local development, open the app at the exact `FRONTEND_URL` (`http://localhost:5173`, not `127.0.0.1`), or changes are refused.
-
-   **Errors.** Every response has an `X-Request-ID` header. If something crashes, the person sees "Something went wrong" and that ID, never a stack trace, and the Railway log has the full error under the same ID. Ask for the ID when someone reports a problem.
-
-   Request bodies are capped at 6 MB on the two file upload routes and 2 MB everywhere else. Bigger requests get a 413 before anything reads them. The access log replaces calendar feed tokens and Google sign-in codes with `[redacted]`. Dry-run and reminder-job logs show addresses shortened, such as `m***@example.org`.
-
-   **Rate limits** (per person when signed in, otherwise per internet address) keep any one script from pushing Airtable past its 5-requests-a-second limit. Going over gets a 429 with a `Retry-After` header:
-
-   | What | Limit |
-   |---|---|
-   | Sign in (`/auth/login`, `/auth/callback`) | 10 a minute per address |
-   | File uploads | 20 an hour per person |
-   | Nudges (`POST /api/tasks/{id}/nudge`) | 20 an hour per admin. Each person gets at most one nudge per task a day and 3 nudges a day in total, from all admins (these two are read from the Reminders table, so they survive a restart) |
-   | Any other change (POST, PUT, PATCH, DELETE under `/api/`) | 60 a minute per person |
-   | Calendar feeds and `/api/public/*` | 60 a minute per address |
-   | CSP reports (`POST /api/security/csp-report`) | 30 a minute per address |
-
-   The counts live in memory, which is right for one Railway instance. If the app is ever scaled to several instances, each counts separately, and the lock that stops two nudges from sending at once (`reminders.NUDGE_LOCK`) would also need to become a shared one.
-
-   **Hosts and proxy.** The app only answers to the host names in `APP_URL`, `FRONTEND_URL` and `ALLOWED_HOSTS`, plus Railway's health check (`healthcheck.railway.app`), and `localhost` outside production. Anything else gets a 400. **If you add a custom domain, update `APP_URL` and `FRONTEND_URL` to it** (or add it to `ALLOWED_HOSTS`), or requests to the new domain are refused. The Dockerfile runs uvicorn with `--proxy-headers --forwarded-allow-ips` set from `FORWARDED_ALLOW_IPS` (`*` if unset), so the app sees each visitor's real address and https through Railway's proxy.
-
-   **Sessions** end after `SESSION_IDLE_HOURS` (default 24) without use, and 7 days after sign in however active they are. **Sign out** is a POST from the sidebar button. An old `/auth/logout` link only goes to the home page, so no other website can sign people out.
-
-   **Security alert emails** (findings F46, `backend/app/alerts.py`). The app emails `SECURITY_ALERT_EMAIL` (or `CONTACT_EMAIL` if that is blank; with both blank, alerts are off) when something looks wrong:
-
-   | Alert | Sent when (settings and defaults) |
-   |---|---|
-   | An admin action was not recorded (`audit_write_failed`) | Any one |
-   | Unexpected errors (`unexpected_error`) | `ALERT_UNEXPECTED_ERRORS`, 5 in the window |
-   | Sign-in failures (`sign_in_denied`) | `ALERT_SIGN_IN_FAILURES`, 10 in the window |
-   | Access denied (`access_denied`, 403) | `ALERT_ACCESS_DENIED_PER_PERSON`, 20 from one person or address in the window |
-   | Rate limit hits (`rate_limited`, 429) | `ALERT_RATE_LIMITED`, 50 in the window |
-
-   The window is `ALERT_WINDOW_MINUTES` (5). Each kind sends at most one email every `ALERT_REPEAT_MINUTES` (60), and the next one says how many more happened since. The email has the count, the times, request IDs and record IDs, and links to `docs/security/monitoring.md` and `incident-response.md`: never emails, names, notes, cookies or tokens. It is sent in the background with the Gmail settings, so it never slows down a request; if Gmail fails, the log shows `alert_send_failed`. While `REMINDERS_DRY_RUN=true` alerts are only written to the log. Like the rate limits, the counts live in memory: one Railway instance is fine, but several instances would each count separately (they sit behind `AlertStore` so they can move to a shared store), and a restart forgets them.
-
-   **Signing in again for sensitive actions** (findings F44). Adding, changing, removing or erasing a person, signing someone out everywhere, adding or changing a role, and every CSV export need a Google sign-in from the last `REAUTH_MAX_AGE_MINUTES` (default 15). If the sign-in is older, the app shows "For your security, please sign in again to do this"; the button goes to Google, which asks for the password again, and comes back to the same page. Nothing changes until then. It uses the same `/auth/callback`, so the Google OAuth client needs no new redirect URI. With `DEV_LOGIN_EMAIL` on a laptop, signing in again is instant.
-
-   **Uploads** must match their extension: a file named `.pdf` has to start like a PDF, a `.png` like a PNG, and so on. Text and CSV files must not contain binary data.
-
-   **Notes:** only a note's author or an admin can switch an Internal note to Shared with partners.
-   - `BOOTSTRAP_ADMIN_EMAILS`: the first admin's Google email. **Remove it once that admin has signed in**; the app logs a warning at every start while it is set and an Active Admin exists.
-   - `CONTACT_EMAIL` and `ORG_ADDRESS`: NMU's contact inbox and mailing address, shown on the Privacy page and in every email
-3. Under **Settings > Networking**, choose **Generate Domain**.
-4. Set both `APP_URL` and `FRONTEND_URL` to that domain, starting with `https://`.
-
-   **Production refuses to start** (findings F33) if `APP_URL` or `FRONTEND_URL` is not `https://`, if `REMINDERS_DRY_RUN=false` but `GMAIL_SENDER`, `GMAIL_REFRESH_TOKEN` or a Google client ID and secret is missing, if `CSP_MODE` is not `enforce`, `report-only` or `off`, or if a `BOOTSTRAP_ADMIN_EMAILS` address is outside `ALLOWED_EMAIL_DOMAIN`. The deploy log names the setting to fix.
-5. Add `https://YOUR-APP-DOMAIN/auth/callback` to the Google OAuth client's redirect URIs.
-
-After changing a variable in Railway, click **Deploy** if it asks you to apply the change, so the app picks up the new value.
-
-**The reminder cron service**
-
-1. In the same Railway project, add a second service from the same GitHub repo.
-2. Under **Settings > Config-as-code**, set the config file path to `/railway.cron.json`. This runs `python -m jobs.send_reminders` on the schedule `0 15 * * *`, and leaves out the web health check.
-3. Give it only the variables it uses (least privilege, findings F37), not a copy of everything:
-
-   | Variable | Value |
-   |---|---|
-   | `ENV` | `production` |
-   | `APP_URL`, `FRONTEND_URL` | The same `https://` addresses as the web app (links in emails) |
-   | `SESSION_SECRET` | **Its own** random value, not the web app's. The job never signs a cookie; the production check just needs one, and a separate value means a leak from this service cannot be used to forge sign ins |
-   | `AIRTABLE_TOKEN`, `AIRTABLE_BASE_ID` | The same as the web app |
-   | `APP_TIMEZONE` | The same as the web app |
-   | `GMAIL_SENDER`, `GMAIL_REFRESH_TOKEN` | The same as the web app |
-   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (or `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`) | The client the refresh token was made with |
-   | `REMINDERS_DRY_RUN` | `true` until the test email works, then `false` |
-   | `ORG_NAME`, `CONTACT_EMAIL`, `ORG_ADDRESS` | The same as the web app (the footer of every email) |
-
-   Leave out `ALLOWED_EMAIL_DOMAIN`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOWED_HOSTS`, `CSP_MODE`, `FORWARDED_ALLOW_IPS`, `SESSION_IDLE_HOURS`, `REAUTH_MAX_AGE_MINUTES`, `SECURITY_ALERT_EMAIL` and the `ALERT_` settings, every `DEV_` variable and `AIRTABLE_MIGRATION_TOKEN`.
-
-Railway schedules in UTC, so `0 15 * * *` is 8 AM Pacific during daylight time and 7 AM in winter. While `REMINDERS_DRY_RUN=true` the job only prints. Set it to `false` once the test email works.
-
-**Logs and monitoring.** In production the app writes one JSON object per log line, each with the request's ID, and marks security events (refused sign ins, 403s, rate limits, revoked sessions, CSP reports, admin actions) with an `event` field. `docs/security/monitoring.md` lists every event, what it means and which alerts to set up in Railway. Locally the lines stay plain text.
-
-## Roles and the view switch
-
-Each person's **Access Level** in the Airtable Users table sets what they can do:
-
-| Access Level | Starts in | Notes |
-|---|---|---|
-| Admin | Admin view | Full access |
-| Staff | Staff view | Can update their own tasks |
-| Viewer | Staff view | Read only |
-| Partner | Partner view | Sees only the programs they are added to, and updates their own tasks. Never sees internal notes or history |
-| Blank or anything else | Staff view | Read only |
-
-Admins can use the switch in the sidebar to see the app exactly as staff do. While in staff view they have staff permissions, on the server as well as on screen.
-
-Changes to someone's Status or Access Level in Airtable apply within about 30 seconds (see **How the app reads Airtable**), with no need to sign in again.
-
-For demos, setting `DEV_ALLOW_VIEW_SWITCH=true` lets **anyone** signed in use admin view, with real admin permissions. It also shows the **What each level can do** table and the **System** box on **Users and roles**, which are hidden otherwise. Keep it `false` in production.
-
-## Project structure
+## Project structure and other docs
 
 | Folder | What is in it |
 |---|---|
-| `backend/app/` | The FastAPI app. `main.py` starts it, and `permissions.py` holds every role rule |
+| `backend/app/` | The FastAPI app. `main.py` starts it, `config.py` reads the settings, and `permissions.py` holds every role rule |
 | `backend/app/airtable/` | The Airtable connection and its cache (`client.py`), and `schema.py` with every table and field name |
-| `backend/app/auth/` | Google sign in, sessions, and the checks that protect routes |
+| `backend/app/auth/` | Google sign in, sessions, signing in again, and the checks that protect routes |
 | `backend/app/models/` | The shapes of users, projects, tasks and templates |
 | `backend/app/routers/` | The URLs the app answers |
-| `backend/app/services/` | The rules: timelines and Day 1 moves, history, reminders, templates, dates in Pacific time |
+| `backend/app/services/` | The rules: timelines and Day 1 moves, history, reminders, templates, calendar feeds, dates in Pacific time |
 | `backend/app/email/` | Sending email through the Gmail API, and the wording of every email |
 | `backend/jobs/` | The daily reminder job, Gmail authorization, the Airtable migration, the schema dump and demo data |
-| `backend/tests/` | Automated tests |
-| `frontend/src/api/` | How the website calls the backend |
+| `backend/tests/` | Automated tests, including the access matrix |
+| `frontend/src/api/` | How the website calls the back end |
 | `frontend/src/auth/` | Who is signed in, and the page guards |
 | `frontend/src/components/` | The sidebar and shared pieces: status menu, task rows, project cards, dialogs, form fields, toasts |
 | `frontend/src/pages/` | One file per page |
 | `frontend/src/styles/` | Colors, fonts and spacing (`tokens.css`) and page styles |
-| `docs/` | The user guide, admin runbook, data model, decisions and next steps to production |
+| `frontend/e2e/` | The browser test |
+| `.github/` | CI (`workflows/ci.yml`) and Dependabot settings |
+| `docs/` | The documents below |
+
+| Document | What it covers |
+|---|---|
+| [docs/development.md](docs/development.md) | Running the app on a computer, testing without Google, demo data, tests, security internals |
+| [docs/user-guide.md](docs/user-guide.md) | How staff, partners and admins use the app |
+| [docs/admin-runbook.md](docs/admin-runbook.md) | Running the app day to day: Gmail, reminders, calendars, privacy requests, rolling back |
+| [docs/data-model.md](docs/data-model.md) | Every Airtable table and field the app uses |
+| [docs/airtable-schema.md](docs/airtable-schema.md) | The base's structure, written by `jobs.dump_schema` |
+| [docs/decisions.md](docs/decisions.md) | Decisions made along the way, and why |
+| [docs/next-steps-to-production.md](docs/next-steps-to-production.md) | What is done and what NMU still needs to decide |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability, and how the app is protected |
+| [docs/security/](docs/security/) | Threat model, findings, ASVS and OWASP checklists, production checklist, secrets, monitoring, incident response, backups |
 | `docs/design/` | The wireframes |
