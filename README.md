@@ -94,6 +94,8 @@ Read from `backend/requirements.in`, `backend/requirements-dev.in`, `frontend/pa
 
 ## Deploy from nothing
 
+**For clearer instructions, see the [step-by-step deployment guide](https://docs.google.com/document/d/1upzym80ga0ucR0iTJnF3jZbl9tyct9m8kBxv6ORV_b8/edit?usp=sharing).**
+
 These steps set NMU Programs up on NMU's own accounts, starting with nothing. Names in quotes, such as "NMU Programs", are only examples: NMU can name things anything.
 
 ### Before you start
