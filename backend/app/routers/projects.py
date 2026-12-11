@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from app import audit, permissions
 from app.airtable import client
 from app.airtable.schema import Links, Work
-from app.auth.deps import current_user, require_admin, require_internal
+from app.auth.deps import current_user, require_admin, require_internal, require_recent_login
 from app.models.project import (
     CloseIn,
     MoveDayOneIn,
@@ -184,7 +184,7 @@ def get_project(project_id: str, user: CurrentUser = Depends(current_user)):
 
 
 @router.get("/{project_id}/export.csv")
-def export_project(project_id: str, user: CurrentUser = Depends(require_admin)):
+def export_project(project_id: str, user: CurrentUser = Depends(require_recent_login)):
     """The launch's tasks as a CSV download, for Google Sheets or Excel. Admins only."""
     if not permissions.can_export_projects(user.actor):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only admins can export programs")

@@ -16,6 +16,7 @@ from app.auth.session import (
     get_stored_view,
     session_expired,
     set_session_user,
+    signed_in_within,
 )
 from app.config import get_settings
 from app.security_events import security_event
@@ -76,6 +77,26 @@ def require_admin(request: Request, user: CurrentUser = Depends(current_user)) -
     if not permissions.can_use_admin_pages(user.actor):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin view required")
     audit.mark_admin_action(request, user.id)
+    return user
+
+
+REAUTH_REQUIRED = "reauth_required"
+REAUTH_MESSAGE = "For your security, please sign in again to do this."
+
+
+def require_recent_login(request: Request, user: CurrentUser = Depends(require_admin)) -> CurrentUser:
+    """Allow a sensitive admin action only after a recent Google sign-in (findings F44).
+
+    Used on adding, changing, removing and erasing people, signing someone out everywhere,
+    adding or changing a role, and every CSV export. If the sign-in is older than
+    REAUTH_MAX_AGE_MINUTES, answer 401 reauth_required and do nothing else: the app then
+    offers /auth/reauth. Runs after require_admin, so anyone else still gets 403.
+    """
+    if not signed_in_within(request, get_settings().REAUTH_MAX_AGE_MINUTES * 60):
+        security_event("reauth_required", user=user.id)
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, {"code": REAUTH_REQUIRED, "message": REAUTH_MESSAGE}
+        )
     return user
 
 

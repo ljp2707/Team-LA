@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     SESSION_SECRET: str = PLACEHOLDER_SECRET
     # Sign people out after this many hours without using the app (findings F15).
     SESSION_IDLE_HOURS: int = Field(default=24, ge=1)
+    # Sensitive admin actions (people, roles, CSV exports) need a Google sign-in from the
+    # last this many minutes, or the admin signs in again first (findings F44).
+    REAUTH_MAX_AGE_MINUTES: int = Field(default=15, ge=1)
 
     AIRTABLE_TOKEN: str = ""  # Scopes: data.records:read and data.records:write only (F37)
     AIRTABLE_BASE_ID: str = ""

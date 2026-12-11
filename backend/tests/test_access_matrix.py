@@ -18,6 +18,10 @@ Roles:
 
 Statuses: 401 signed out, 403 not allowed, 404 hidden (partners are told a launch they
 are not on does not exist). Any 2xx means allowed.
+
+Sensitive admin actions (REAUTH_ROUTES, findings F44) also need a sign-in from the last
+REAUTH_MAX_AGE_MINUTES. Every role above signs in just before the call, so it passes;
+test_admin_with_an_old_sign_in checks every route for an admin who signed in earlier.
 """
 
 from dataclasses import dataclass, field
@@ -111,6 +115,8 @@ ROWS: list[Row] = [
     Row("POST", "/auth/logout", everyone(303)),
     Row("GET", "/auth/logout", everyone(302)),
     Row("POST", "/auth/logout-everywhere", everyone(303), note="Signs out every device of a valid session (F30)"),
+    Row("GET", "/auth/reauth", {**{r: 302 for r in SIGNED_IN}, "anon": 302}, url="/auth/reauth?next=/users",
+        note="Back to Google for a fresh sign-in (F44); signed out, it goes to the home page"),
     Row("GET", "/api/health", everyone(200)),
     Row("GET", "/api/health/airtable", admin_only(200)),
     Row("GET", "/api/health/auth", admin_only(200)),
@@ -321,6 +327,62 @@ def test_every_route_is_in_the_table():
     stale = sorted(in_table - declared)
     assert not stale, "These rows no longer match a route: " + ", ".join(f"{m} {p}" for m, p in stale)
     assert len(must_be_listed) > 70  # The walker found the routes, not an empty list
+
+
+# --- F44: sensitive admin actions need a recent sign-in -------------------------------
+
+REAUTH_ROUTES = {
+    ("POST", "/api/users"),  # Add a person
+    ("PATCH", "/api/users/{user_id}"),  # Change access level, roles or status
+    ("DELETE", "/api/users/{user_id}"),  # Remove access
+    ("POST", "/api/users/{user_id}/erase"),  # Erase personal details
+    ("POST", "/api/users/{user_id}/sign-out-everywhere"),  # Admin's "sign out everywhere"
+    ("POST", "/api/roles"),
+    ("PATCH", "/api/roles/{role_id}"),
+    ("GET", "/api/projects/{project_id}/export.csv"),  # Every CSV export
+}
+
+
+def _routes_needing_recent_login() -> set[tuple[str, str]]:
+    from app.auth.deps import require_recent_login
+
+    def uses(dependant) -> bool:
+        return any(d.call is require_recent_login or uses(d) for d in dependant.dependencies)
+
+    def walk(routes):
+        for route in routes:
+            if hasattr(route, "effective_candidates"):  # An included APIRouter
+                yield from walk(route.effective_candidates())
+            else:
+                yield getattr(route, "route", route)
+
+    found = set()
+    for route in walk(app.routes):
+        dependant = getattr(route, "dependant", None)
+        if dependant is not None and uses(dependant):
+            found |= {(m, route.path) for m in route.methods - {"HEAD"}}
+    return found
+
+
+def test_the_sensitive_routes_are_exactly_these():
+    assert _routes_needing_recent_login() == REAUTH_ROUTES
+    assert REAUTH_ROUTES <= {(r.method, r.route) for r in ROWS}
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r.method} {r.target}")
+def test_admin_with_an_old_sign_in(client, world, as_role, advance, row):
+    """Sensitive routes answer 401 reauth_required and change nothing. Every other route
+    answers exactly as for a fresh admin."""
+    as_role("admin")
+    advance(minutes=16)  # Past the default REAUTH_MAX_AGE_MINUTES of 15
+    before = len(world.writes)
+    response = call(client, row.method, row.target, row.json, row.upload)
+    if (row.method, row.route) in REAUTH_ROUTES:
+        assert response.status_code == 401, response.text[:200]
+        assert response.json()["detail"]["code"] == "reauth_required"
+        assert world.writes[before:] == []
+    else:
+        assert response.status_code == row.expect["admin"], response.text[:200]
 
 
 def test_every_row_covers_every_role():

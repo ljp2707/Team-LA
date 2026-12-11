@@ -1,4 +1,4 @@
-"""Sign in and sign out: /auth/login, /auth/callback, /auth/logout, /auth/denied.
+"""Sign in and sign out: /auth/login, /auth/callback, /auth/reauth, /auth/logout, /auth/denied.
 
 Any Google account may try to sign in. The Airtable Users table alone decides who
 gets in: there must be an Active row with that email. The only exception is
@@ -16,12 +16,14 @@ from requests import RequestException
 from app import permissions
 from app.airtable import client
 from app.airtable.schema import ACTIVE, Users
-from app.auth import revocation
+from app.auth import reauth, revocation
 from app.auth.deps import current_user
 from app.auth.google import allowed_domain, callback_url, email_allowed, oauth
 from app.auth.session import (
     clear_session,
+    get_session_user,
     regenerate_session,
+    set_auth_time,
     set_session_user,
     set_stored_view,
     start_session_clock,
@@ -29,6 +31,7 @@ from app.auth.session import (
 from app.config import get_settings
 from app.log_redaction import mask_email
 from app.security_events import security_event
+from app.services import clock
 from app.models.user import find_active_user_by_email, find_user_record_by_email
 
 logger = logging.getLogger(__name__)
@@ -105,7 +108,12 @@ def _denied(reason: str, email: str | None, **fields) -> None:
 
 
 async def _finish_sign_in(
-    request: Request, email: str, hosted_domain: str | None, first_name: str = "", last_name: str = ""
+    request: Request,
+    email: str,
+    hosted_domain: str | None,
+    first_name: str = "",
+    last_name: str = "",
+    auth_time: float | None = None,
 ) -> RedirectResponse:
     """Check an email against the rules and Airtable, then start the session."""
     if not email_allowed(email, hosted_domain):
@@ -129,6 +137,7 @@ async def _finish_sign_in(
     clear_session(request)
     set_session_user(request, user)
     start_session_clock(request)
+    set_auth_time(request, reauth.sign_in_time(auth_time))  # F44
     view = permissions.base_view(user.access_level)
     set_stored_view(request, view)
     regenerate_session(request)  # A new session ID for every sign in (F31)
@@ -136,9 +145,50 @@ async def _finish_sign_in(
     return _to_frontend(permissions.home_path(view))
 
 
+async def _signed_in_user(request: Request):
+    """The person this session belongs to, if it is still valid, else None."""
+    if get_session_user(request) is None:
+        return None
+    try:
+        return await run_in_threadpool(current_user, request)
+    except HTTPException:
+        return None
+
+
+def _reauthenticated(request: Request, user_id: str, auth_time: float, next_path: str) -> RedirectResponse:
+    """Mark the session fresh after a new sign-in, with a new session ID (F31, F44)."""
+    set_auth_time(request, auth_time)
+    regenerate_session(request)
+    security_event("reauth_success", user=user_id)
+    return _to_frontend(reauth.safe_next_path(next_path))
+
+
+async def _finish_reauth(
+    request: Request, email: str, hosted_domain: str | None, auth_time: float | None, pending: dict
+) -> RedirectResponse:
+    """The callback of /auth/reauth: the same person, freshly signed in with Google."""
+    user = await _signed_in_user(request)
+    if user is None:
+        # The session ended while they were at Google: this is an ordinary sign-in.
+        return await _finish_sign_in(request, email, hosted_domain, auth_time=auth_time)
+    if not email_allowed(email, hosted_domain):
+        _denied("wrong_domain", email, user=user.id)
+        return _to_frontend("/not-authorized?reason=reauth")
+    if email.strip().lower() != user.email.strip().lower():
+        # Signed in to Google as someone else. Their own session stays as it was.
+        _denied("reauth_wrong_account", email, user=user.id)
+        return _to_frontend("/not-authorized?reason=reauth")
+    if not reauth.is_fresh(auth_time, pending["started"]):
+        # Google did not ask again (no auth_time, or an older sign-in).
+        _denied("reauth_not_fresh", email, user=user.id)
+        return _to_frontend("/not-authorized?reason=reauth")
+    return _reauthenticated(request, user.id, auth_time, pending.get("next"))
+
+
 @router.get("/login")
 async def login(request: Request):
     settings = get_settings()
+    request.session.pop(reauth.REAUTH_KEY, None)  # An ordinary sign-in replaces a re-auth
     # Local testing without Google. config.py refuses this outside localhost.
     if settings.DEV_LOGIN_EMAIL:
         # No Google here, so treat the address's own domain as its hosted domain.
@@ -156,8 +206,33 @@ async def login(request: Request):
     )
 
 
+@router.get("/reauth")
+async def reauthenticate(request: Request, next: str = "/"):
+    """Sign in again before a sensitive admin action (findings F44).
+
+    Sends the signed-in person to Google with prompt=login and max_age=0, so Google asks
+    for their password again, then back to `next`, a page inside the app. Signed out,
+    it goes to the home page, which offers an ordinary sign-in.
+    """
+    user = await _signed_in_user(request)
+    if user is None:
+        return _to_frontend("/")
+    settings = get_settings()
+    # Local testing without Google: the dev login counts as a fresh sign-in.
+    if settings.DEV_LOGIN_EMAIL:
+        return _reauthenticated(request, user.id, clock.now().timestamp(), next)
+    if not settings.google_configured:
+        return _to_frontend("/not-authorized?reason=not-configured")
+    reauth.start(request, next)
+    extra = {"hd": allowed_domain()} if allowed_domain() else {}
+    return await oauth.google.authorize_redirect(
+        request, callback_url(), prompt="login", max_age=0, login_hint=user.email, **extra
+    )
+
+
 @router.get("/callback")
 async def callback(request: Request):
+    pending = reauth.take_pending(request)
     try:
         token = await oauth.google.authorize_access_token(request)
     except OAuthError as error:
@@ -170,12 +245,16 @@ async def callback(request: Request):
     if not email or not google_user.get("email_verified"):
         _denied("email_not_verified", email)
         return _to_frontend("/not-authorized?reason=google")
+    auth_time = reauth.google_auth_time(google_user)
+    if pending is not None:
+        return await _finish_reauth(request, email, google_user.get("hd"), auth_time, pending)
     return await _finish_sign_in(
         request,
         email,
         google_user.get("hd"),
         google_user.get("given_name", "") or "",
         google_user.get("family_name", "") or "",
+        auth_time=auth_time,
     )
 
 
