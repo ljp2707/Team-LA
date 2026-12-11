@@ -2,10 +2,9 @@
 
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import Settings
-from app.security import RetireOldSessionCookie, session_cookie_name, session_cookie_options
+from app.security import RetireOldSessionCookie, SignedSessionMiddleware, session_cookie_name, session_cookie_options
 
 STRONG_SECRET = "s" * 40
 
@@ -27,7 +26,7 @@ def test_cookie_names():
 def _cookie_set_by(settings: Settings) -> str:
     """Sign a tiny app's session in with the same options main.py uses, and return Set-Cookie."""
     app = FastAPI()
-    app.add_middleware(SessionMiddleware, secret_key=STRONG_SECRET, **session_cookie_options(settings, max_age=60))
+    app.add_middleware(SignedSessionMiddleware, secret_key=STRONG_SECRET, **session_cookie_options(settings, max_age=60))
 
     @app.get("/in")
     def sign_in(request: Request):
@@ -85,7 +84,7 @@ def test_localhost_never_deletes_the_cookie(client):
 def test_old_cookie_signs_nobody_in_under_the_new_name():
     """A browser with only the old cookie is signed out once, then signs in again."""
     app = FastAPI()
-    app.add_middleware(SessionMiddleware, secret_key=STRONG_SECRET, **session_cookie_options(_production(), max_age=60))
+    app.add_middleware(SignedSessionMiddleware, secret_key=STRONG_SECRET, **session_cookie_options(_production(), max_age=60))
     app.add_middleware(RetireOldSessionCookie)
 
     @app.get("/who")
