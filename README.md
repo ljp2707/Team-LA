@@ -259,6 +259,18 @@ The live site needs real Google sign in, because the test login only works on yo
 
    **Sessions** end after `SESSION_IDLE_HOURS` (default 24) without use, and 7 days after sign in however active they are. **Sign out** is a POST from the sidebar button. An old `/auth/logout` link only goes to the home page, so no other website can sign people out.
 
+   **Security alert emails** (findings F46, `backend/app/alerts.py`). The app emails `SECURITY_ALERT_EMAIL` (or `CONTACT_EMAIL` if that is blank; with both blank, alerts are off) when something looks wrong:
+
+   | Alert | Sent when (settings and defaults) |
+   |---|---|
+   | An admin action was not recorded (`audit_write_failed`) | Any one |
+   | Unexpected errors (`unexpected_error`) | `ALERT_UNEXPECTED_ERRORS`, 5 in the window |
+   | Sign-in failures (`sign_in_denied`) | `ALERT_SIGN_IN_FAILURES`, 10 in the window |
+   | Access denied (`access_denied`, 403) | `ALERT_ACCESS_DENIED_PER_PERSON`, 20 from one person or address in the window |
+   | Rate limit hits (`rate_limited`, 429) | `ALERT_RATE_LIMITED`, 50 in the window |
+
+   The window is `ALERT_WINDOW_MINUTES` (5). Each kind sends at most one email every `ALERT_REPEAT_MINUTES` (60), and the next one says how many more happened since. The email has the count, the times, request IDs and record IDs, and links to `docs/security/monitoring.md` and `incident-response.md`: never emails, names, notes, cookies or tokens. It is sent in the background with the Gmail settings, so it never slows down a request; if Gmail fails, the log shows `alert_send_failed`. While `REMINDERS_DRY_RUN=true` alerts are only written to the log. Like the rate limits, the counts live in memory: one Railway instance is fine, but several instances would each count separately (they sit behind `AlertStore` so they can move to a shared store), and a restart forgets them.
+
    **Signing in again for sensitive actions** (findings F44). Adding, changing, removing or erasing a person, signing someone out everywhere, adding or changing a role, and every CSV export need a Google sign-in from the last `REAUTH_MAX_AGE_MINUTES` (default 15). If the sign-in is older, the app shows "For your security, please sign in again to do this"; the button goes to Google, which asks for the password again, and comes back to the same page. Nothing changes until then. It uses the same `/auth/callback`, so the Google OAuth client needs no new redirect URI. With `DEV_LOGIN_EMAIL` on a laptop, signing in again is instant.
 
    **Uploads** must match their extension: a file named `.pdf` has to start like a PDF, a `.png` like a PNG, and so on. Text and CSV files must not contain binary data.
@@ -292,7 +304,7 @@ After changing a variable in Railway, click **Deploy** if it asks you to apply t
    | `REMINDERS_DRY_RUN` | `true` until the test email works, then `false` |
    | `ORG_NAME`, `CONTACT_EMAIL`, `ORG_ADDRESS` | The same as the web app (the footer of every email) |
 
-   Leave out `ALLOWED_EMAIL_DOMAIN`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOWED_HOSTS`, `CSP_MODE`, `FORWARDED_ALLOW_IPS`, `SESSION_IDLE_HOURS`, `REAUTH_MAX_AGE_MINUTES`, every `DEV_` variable and `AIRTABLE_MIGRATION_TOKEN`.
+   Leave out `ALLOWED_EMAIL_DOMAIN`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOWED_HOSTS`, `CSP_MODE`, `FORWARDED_ALLOW_IPS`, `SESSION_IDLE_HOURS`, `REAUTH_MAX_AGE_MINUTES`, `SECURITY_ALERT_EMAIL` and the `ALERT_` settings, every `DEV_` variable and `AIRTABLE_MIGRATION_TOKEN`.
 
 Railway schedules in UTC, so `0 15 * * *` is 8 AM Pacific during daylight time and 7 AM in winter. While `REMINDERS_DRY_RUN=true` the job only prints. Set it to `false` once the test email works.
 

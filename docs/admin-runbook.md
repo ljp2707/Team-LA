@@ -41,6 +41,9 @@ On a laptop these live in the `.env` file in the top folder. On Railway they liv
 | `ORG_NAME` | Who runs the app | `No More Under`. Shown on the Privacy and Terms pages and in every email. |
 | `CONTACT_EMAIL` | Where privacy questions and data requests go | An NMU inbox someone reads. Shown on the Privacy page and in every email. |
 | `ORG_ADDRESS` | NMU's mailing address, one line | Shown on the Privacy page and in every email |
+| `SECURITY_ALERT_EMAIL` | Where security alert emails go | An NMU inbox someone reads. Blank means `CONTACT_EMAIL`. See "Security alert emails" below |
+| `ALERT_WINDOW_MINUTES`, `ALERT_REPEAT_MINUTES`, `ALERT_UNEXPECTED_ERRORS`, `ALERT_SIGN_IN_FAILURES`, `ALERT_ACCESS_DENIED_PER_PERSON`, `ALERT_RATE_LIMITED` | When an alert is sent | Leave the defaults (5, 60, 5, 10, 20, 50) unless alerts come too often |
+| `REAUTH_MAX_AGE_MINUTES` | How recent a sign-in must be for sensitive admin actions | `15`. See "Signing in again" below |
 
 ## Adding and removing people
 
