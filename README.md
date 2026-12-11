@@ -259,6 +259,8 @@ The live site needs real Google sign in, because the test login only works on yo
 
    **Sessions** end after `SESSION_IDLE_HOURS` (default 24) without use, and 7 days after sign in however active they are. **Sign out** is a POST from the sidebar button. An old `/auth/logout` link only goes to the home page, so no other website can sign people out.
 
+   **Signing in again for sensitive actions** (findings F44). Adding, changing, removing or erasing a person, signing someone out everywhere, adding or changing a role, and every CSV export need a Google sign-in from the last `REAUTH_MAX_AGE_MINUTES` (default 15). If the sign-in is older, the app shows "For your security, please sign in again to do this"; the button goes to Google, which asks for the password again, and comes back to the same page. Nothing changes until then. It uses the same `/auth/callback`, so the Google OAuth client needs no new redirect URI. With `DEV_LOGIN_EMAIL` on a laptop, signing in again is instant.
+
    **Uploads** must match their extension: a file named `.pdf` has to start like a PDF, a `.png` like a PNG, and so on. Text and CSV files must not contain binary data.
 
    **Notes:** only a note's author or an admin can switch an Internal note to Shared with partners.
@@ -290,7 +292,7 @@ After changing a variable in Railway, click **Deploy** if it asks you to apply t
    | `REMINDERS_DRY_RUN` | `true` until the test email works, then `false` |
    | `ORG_NAME`, `CONTACT_EMAIL`, `ORG_ADDRESS` | The same as the web app (the footer of every email) |
 
-   Leave out `ALLOWED_EMAIL_DOMAIN`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOWED_HOSTS`, `CSP_MODE`, `FORWARDED_ALLOW_IPS`, `SESSION_IDLE_HOURS`, every `DEV_` variable and `AIRTABLE_MIGRATION_TOKEN`.
+   Leave out `ALLOWED_EMAIL_DOMAIN`, `BOOTSTRAP_ADMIN_EMAILS`, `ALLOWED_HOSTS`, `CSP_MODE`, `FORWARDED_ALLOW_IPS`, `SESSION_IDLE_HOURS`, `REAUTH_MAX_AGE_MINUTES`, every `DEV_` variable and `AIRTABLE_MIGRATION_TOKEN`.
 
 Railway schedules in UTC, so `0 15 * * *` is 8 AM Pacific during daylight time and 7 AM in winter. While `REMINDERS_DRY_RUN=true` the job only prints. Set it to `false` once the test email works.
 
