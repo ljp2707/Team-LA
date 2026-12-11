@@ -16,6 +16,10 @@ const MESSAGES: Record<string, { title: string; text: string }> = {
     title: "We could not check your account",
     text: "NMU Programs could not reach its records just now. Please try again in a minute.",
   },
+  reauth: {
+    title: "We could not confirm it was you",
+    text: "Google did not confirm a new sign in for this account, so nothing was changed. Go back and try again, and sign in with the same Google account you use for NMU Programs.",
+  },
   "not-configured": {
     title: "Google sign in is not set up yet",
     text: "An admin needs to add the Google client ID and secret to the backend settings. The README explains how.",
@@ -48,7 +52,7 @@ export function NotAuthorized() {
         <h1>{title}</h1>
         <p>{text}</p>
         <div className="card-actions">
-          {reason !== "not-configured" && reason !== "airtable" && (
+          {reason !== "not-configured" && reason !== "airtable" && reason !== "reauth" && (
             <Button href="/auth/login" variant="dark">
               Use a different account
             </Button>

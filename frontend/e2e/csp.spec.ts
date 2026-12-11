@@ -135,6 +135,47 @@ test("admin: every page, the Nudge and Delete task dialogs, and the My Tasks fil
   expect(problems, problems.join("\n")).toEqual([]);
 });
 
+test("admin: an export after an old sign-in asks to sign in again, then works (F44)", async ({ page }) => {
+  const base = `http://127.0.0.1:${PEOPLE.admin.port}`;
+  const problems = await watch(page);
+  await signIn(page, base);
+  await visit(page, base, "/projects/recProj");
+
+  // The dev sign-in is always fresh, so play the server's answer for an old one, once.
+  const refused = "**/api/projects/recProj/export.csv";
+  await page.route(
+    refused,
+    (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({
+          detail: { code: "reauth_required", message: "For your security, please sign in again to do this." },
+        }),
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("For your security, please sign in again to do this");
+  await expect(page).toHaveURL(`${base}/projects/recProj`); // Still signed in, still here
+
+  // The real /auth/reauth (the dev sign-in counts as fresh) brings the admin back here.
+  const again = dialog.getByRole("link", { name: "Sign in again" });
+  await expect(again).toHaveAttribute("href", "/auth/reauth?next=%2Fprojects%2FrecProj");
+  await again.click();
+  await page.waitForURL(`${base}/projects/recProj`);
+  await page.waitForLoadState("networkidle");
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+
+  // Only the one refusal played above, and the browser's note about its 401.
+  const unexpected = problems.filter((p) => !p.includes("export.csv") && !p.includes("status of 401"));
+  expect(unexpected, unexpected.join("\n")).toEqual([]);
+});
+
 test("staff: their pages and the My Tasks filters", async ({ page }) => {
   const base = `http://127.0.0.1:${PEOPLE.staff.port}`;
   const problems = await watch(page);
