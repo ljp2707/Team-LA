@@ -6,10 +6,10 @@ How to keep NMU Launches running. This is for whoever looks after the app at NMU
 
 | Account | What it is for | Owner now | Owner at handoff |
 |---|---|---|---|
-| GitHub repository | The code. Pushing to `main` updates the live site once Railway is set up. | The student team | An NMU GitHub organization |
+| GitHub repository | The code. Merging to `main` updates the live site once Railway is set up. | The student team | NMU's own repository, imported from the team's (README, step 1); ownership is not transferred |
 | Railway | Runs the website and the daily reminder job | Not set up yet | An NMU account with billing |
 | Google Cloud project "NMU Launches" | Google sign in, and the Gmail API for sending email | avanthi.arun@gmail.com | An NMU Google account |
-| Gmail sender | The address reminders come from | avanthi.arun@gmail.com | An NMU address, for example launches@ |
+| Gmail sender | The address reminders come from | avanthi.arun@gmail.com | A separate Gmail account used only for sending app email |
 | Airtable base | All the data | NMU | NMU |
 | Airtable token | Lets the app read and write the base | Each developer has their own | One token from an NMU-owned Airtable account |
 
@@ -17,7 +17,7 @@ When an owner leaves, move the account first. A token or Gmail authorization tie
 
 ## Settings (environment variables)
 
-On a laptop these live in the `.env` file in the top folder. On Railway they live under each service's **Variables**. The reminder job needs only some of them, with its own `SESSION_SECRET`; the README's cron section lists them. Every secret, and how to rotate it, is in `docs/security/secrets-runbook.md`.
+On a laptop these live in the `.env` file in the top folder. On Railway they live under each service's **Variables**. The reminder service needs only some of them, with its own `SESSION_SECRET`; the README's **Environment variables** table and step 12 list them. Every secret, and how to rotate it, is in `docs/security/secrets-runbook.md`.
 
 | Variable | What it is | Notes |
 |---|---|---|
@@ -29,13 +29,13 @@ On a laptop these live in the `.env` file in the top folder. On Railway they liv
 | `AIRTABLE_TOKEN` | Airtable personal access token | Scopes: `data.records:read` and `data.records:write` only |
 | `AIRTABLE_MIGRATION_TOKEN` | Only on a laptop, while changing the base's structure | Never on Railway; production refuses to start with it |
 | `AIRTABLE_BASE_ID` | The base, starting with `app` | |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | The Google sign in client | From Google Auth Platform > Clients |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | The Google sign in client | The Web application client (README, step 7). Web service only |
 | `ALLOWED_EMAIL_DOMAIN` | Limit sign in to one email domain | Leave blank. The Users table decides who gets in. |
-| `BOOTSTRAP_ADMIN_EMAILS` | First admins | Creates an Admin row for these emails if they have none |
+| `BOOTSTRAP_ADMIN_EMAILS` | Not used by NMU | Leave unset. The first admin is added to the Users table by hand (README, step 13); see `docs/development.md` |
 | `DEV_ALLOW_VIEW_SWITCH` | Lets anyone switch to admin view | `false` in production |
 | `DEV_LOGIN_EMAIL` | Skips Google on a laptop | Never set on Railway. The app refuses to start with it in production. |
 | `GMAIL_SENDER` | The address emails come from | Must be the account that authorized Gmail |
-| `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` | Optional | Leave blank to use the Google sign in client |
+| `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` | The Desktop app email client | README, step 8. On both services: the refresh token only works with this client |
 | `GMAIL_REFRESH_TOKEN` | Lets the app send as the sender | From `python -m jobs.authorize_gmail` |
 | `REMINDERS_DRY_RUN` | `true` logs emails without sending | `false` once the test email works |
 | `ORG_NAME` | Who runs the app | `No More Under`. Shown on the Privacy and Terms pages and in every email. |
@@ -96,9 +96,9 @@ Do this when the person who made the token leaves, or if the token may have leak
 
 Do this when the sender changes, or when the System box (developer mode) or the job logs say "The Gmail authorization has expired or been revoked".
 
-1. On a laptop, with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, run `python -m jobs.authorize_gmail` from the `backend` folder.
-2. Sign in as the sending account. Click **Advanced**, then **Go to NMU Launches**. This warning is expected.
-3. Put the printed token in `GMAIL_REFRESH_TOKEN`, and the account's address in `GMAIL_SENDER`, on both Railway services.
+1. On a laptop, with `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` (the Desktop app client, README step 8) in `.env`, run `python -m jobs.authorize_gmail` from the `backend` folder. The Desktop client needs no redirect link.
+2. Sign in as the sending account. Click **Advanced**, then **Go to** the app name. This warning is expected.
+3. Put the printed token in `GMAIL_REFRESH_TOKEN`, and the account's address in `GMAIL_SENDER`, on both Railway services, with the same `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
 4. With the same values in your `.env`, run the app in developer mode and click **Send me a test email** on the System box (see **Checking the setup**).
 
 The authorization breaks if the sender changes their Google password, removes the app's access in their Google account settings, or the Google Cloud app is moved back to Testing. Keep the app **In production** on the Audience page.
@@ -279,7 +279,7 @@ We could not confirm these in Airtable's interface. Try each in the copy of the 
 
 ## Deploying and rolling back on Railway
 
-The README's **Deploy on Railway** section covers the first setup. After that:
+The README's **Deploy from nothing** covers the first setup. Railway's settings (health check, restart policy, the reminder service's start command and schedule) are entered by hand in each service's **Settings**: Railway stops reading `railway.json` and `railway.cron.json` on January 1, 2027. After that:
 
 - **Deploying:** merge to `main` on GitHub. Railway builds and deploys both services automatically, usually within a few minutes.
 - **Rolling back:** in Railway, open the service, then **Deployments**, find the last good deployment and choose **Redeploy**. Do the same for the cron service if it changed. Then fix the problem in GitHub, since the next push deploys again.
