@@ -179,6 +179,10 @@ Every dependency is pinned to an exact version, and the Python ones to exact fil
   `--universal` makes one lock that works on Windows, Mac and Linux. Never edit the `.txt` files by hand. The Docker image installs only `requirements.txt`, so test tools never reach the server.
 - **Frontend.** `npm install some-package@1.2.3` saves the exact version (`frontend/.npmrc` has `save-exact=true`). Commit `package.json` and `package-lock.json` together; the Docker build and CI use `npm ci`, which installs exactly the lock file.
 - Dependabot opens a pull request when an update is out (`.github/dependabot.yml`). CI must pass before merging.
+- **Python pull requests from Dependabot.** `.github/dependabot.yml` leaves Python out, but GitHub's **Dependabot security updates** setting still opens a pull request when a locked Python package has a known vulnerability (for example #12, filelock). Do not merge it: Dependabot rewrites the lock without the per-platform markers (it drops colorama and the cffi marker), so it no longer installs on Windows. Instead:
+  1. On a new branch, make the same update with uv: `uv pip compile requirements-dev.in --universal --generate-hashes --python-version 3.12 --no-header -o requirements-dev.txt --upgrade-package name==version` (or `requirements.in` and `requirements.txt` for a package the app runs). Check that the diff only changes that package's version and hashes.
+  2. Run `pip-audit` on both locks, the backend tests and the access matrix, then open a pull request.
+  3. Close Dependabot's pull request with a comment linking to yours (for example #13).
 
 ## How the app reads Airtable
 
