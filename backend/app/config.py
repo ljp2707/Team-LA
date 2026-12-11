@@ -72,6 +72,17 @@ class Settings(BaseSettings):
     CONTACT_EMAIL: str = ""  # Where privacy questions, data requests and "stop emailing me" go
     ORG_ADDRESS: str = ""  # Mailing address, one line
 
+    # Security alert emails (findings F46, app/alerts.py). Off if this and CONTACT_EMAIL are
+    # both empty. An alert is sent when its count is reached inside ALERT_WINDOW_MINUTES,
+    # at most once per kind of alert every ALERT_REPEAT_MINUTES.
+    SECURITY_ALERT_EMAIL: str = ""
+    ALERT_WINDOW_MINUTES: int = Field(default=5, ge=1)
+    ALERT_REPEAT_MINUTES: int = Field(default=60, ge=1)
+    ALERT_UNEXPECTED_ERRORS: int = Field(default=5, ge=1)
+    ALERT_SIGN_IN_FAILURES: int = Field(default=10, ge=1)
+    ALERT_ACCESS_DENIED_PER_PERSON: int = Field(default=20, ge=1)
+    ALERT_RATE_LIMITED: int = Field(default=50, ge=1)
+
     @property
     def is_production(self) -> bool:
         # An https address means a real deployment, so a missing ENV can't turn off
