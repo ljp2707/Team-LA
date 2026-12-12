@@ -27,14 +27,6 @@ Primary field: Email Address
 | Welcome Email Sent | dateTime |  |
 | Links | multipleRecordLinks | links to Links |
 
-## Templates - >
-
-Primary field: Name
-
-| Field | Type | Details |
-|---|---|---|
-| Name | singleLineText |  |
-
 ## Template List
 
 Primary field: List Name (Unique)
@@ -87,14 +79,6 @@ Primary field: Unique
 | Sort Order | number |  |
 | Added In Version | number |  |
 | Retired In Version | number |  |
-
-## Programs - >
-
-Primary field: Name
-
-| Field | Type | Details |
-|---|---|---|
-| Name | singleLineText |  |
 
 ## Region
 
@@ -172,14 +156,6 @@ Primary field: Instructor Name
 | Site | multipleRecordLinks | links to Site |
 | Email | email |  |
 | Session | multipleRecordLinks | links to Session |
-
-## WIP - >
-
-Primary field: Name
-
-| Field | Type | Details |
-|---|---|---|
-| Name | singleLineText |  |
 
 ## Work
 
@@ -320,5 +296,3 @@ See docs/decisions.md for the full list of decisions.
 - **Steps: Retired** is an existing checkbox. A ticked step counts as retired.
 - **Links: Created** and **Reminders** created times come from Airtable's own record
   creation time, because the metadata API cannot create "created time" fields.
-- The tables "Templates - >", "Programs - >" and "WIP - >" are empty dividers and
-  are not used.
