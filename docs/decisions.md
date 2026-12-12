@@ -18,7 +18,7 @@ Where the real Airtable base, the wireframes and the build plan disagreed, these
 
 **Existing status options were kept as they are.** Session Status uses "Not started", "In progress" and "Complete" (a closed launch is Complete). Roles Status includes "In Active" with a space. New options that did not exist yet (for example the Partner access level and new Activity Log types) are added by Airtable when the app first writes them, because the Airtable API cannot add options to an existing field.
 
-**Some tables are left untouched.** "Templates - >", "Programs - >" and "WIP - >" are dividers in the base and the app does not use them.
+**Empty divider tables were removed.** The original base had empty divider tables ("Templates - >", "Programs - >" and "WIP - >"). The app never used them, and the handoff base no longer has them.
 
 **Demo data reuses some real roles.** The seed script linked demo people into the existing Program Manager, Program Assistant and Executive Director roles instead of creating copies. It added Marketing, Operations, Development and Grants, which did not exist. It never changed or deleted an existing row.
 

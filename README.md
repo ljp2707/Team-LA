@@ -23,7 +23,7 @@ flowchart LR
     web <--> google
     cron --> gmail
     cron --> airtable
-    airtable -- "Airtable automations" --> calendar
+    airtable -. "optional Airtable automations (not built yet)" .-> calendar
 ```
 
 People only ever talk to the web service. Only the back end talks to Airtable, so staff and partners never need an Airtable seat. The web service also sends email through Gmail (welcome, assignment and nudge emails, and security alerts); the diagram shows the daily reminder emails.
@@ -39,13 +39,15 @@ People only ever talk to the web service. Only the back end talks to Airtable, s
 
 ### The automations
 
+The daily reminder service is the app's only automation. The handoff Airtable base has no Airtable automations.
+
 - **Daily reminder service.** A second Railway service runs `python -m jobs.send_reminders` once a day. It sends the 7-day and due-today emails and custom reminders, and on Mondays the weekly digest. Every email it sends, fails or skips is written to the Airtable **Reminders** table, so running it twice never sends anything twice.
-- **Two Airtable automations for a shared Google Calendar** (optional). "Create calendar event" and "Update calendar event" put each task on a shared NMU calendar and invite the people on it. Airtable runs these, not the app. Setup: [docs/admin-runbook.md](docs/admin-runbook.md), "Google Calendar sync".
-- **Personal calendar feed** (optional). On **My Tasks**, each person can turn on **Sync all my tasks to Google Calendar**. The app serves them a private calendar link that Google Calendar subscribes to. Nothing to set up beyond one Airtable field.
+- **Personal calendar feed** (already works). On **My Tasks**, each person can turn on **Sync all my tasks to Google Calendar**. The app serves them a private calendar link that Google Calendar subscribes to. It needs no Airtable automation.
+- **Shared Google Calendar** (optional add-on, not built). Two Airtable automations, "Create calendar event" and "Update calendar event", would put each task on a shared NMU calendar and invite the people on it. They were never built, and are flagged for follow-up. To add them, follow "Google Calendar sync" in [docs/admin-runbook.md](docs/admin-runbook.md).
 
 **Do not use both calendar options for the same person.** The shared calendar invites them as a guest, so with the feed too they would see every task twice. The feed is simpler and more reliable.
 
-**Airtable automations may not copy with the base.** When you copy the base (step 2), check its **Automations** tab. If the two calendar automations are missing, or came across switched off, set them up again from the runbook.
+**The handoff base has no Airtable automations.** Copying it (step 2) brings no automations with it. The calendar automations do not exist yet; build them from the runbook only if NMU wants the shared calendar.
 
 ### Technology versions
 
@@ -139,9 +141,8 @@ NMU makes its own new repository by importing this one. We do not transfer owner
 
 ### Step 2: Copy the Airtable base
 
-1. In Airtable, open NMU's base, click the base name menu, then **Duplicate base**, into NMU's workspace. Include the records.
+1. Open the team's shared handoff base: https://airtable.com/applM8eRsxoSDwpkO/shrSocUUlBU04LhZw. Click **Copy base** and copy it into NMU's workspace.
 2. Open the new base in your browser. The address looks like `airtable.com/appXXXXXXXXXXXXXX/tblYYYY/...`. Copy the part starting with `app` and stop before the next `/`. That is `AIRTABLE_BASE_ID`. If you include the `tbl...` part, the app cannot connect.
-3. Open the **Automations** tab. If NMU uses the shared calendar, check both calendar automations came across (see **The automations** above). Turn off any old reminder automation, so people do not get two emails.
 
 ### Step 3: Make the Airtable token
 
@@ -300,7 +301,7 @@ The reminder service gets its own `SESSION_SECRET` and only the variables it use
 
 ### Step 13: First sign in
 
-1. **Before signing in,** open the Airtable **Users** table and check there is a row with your Google email in **Email Address**, **Status** `Active` and **Access Level** `Admin`. Add it if it is missing.
+1. **Before signing in,** open the Airtable **Users** table and check there is a row with your Google email in **Email Address**, **Status** `Active` and **Access Level** `Admin`. The handoff base has two users, catalina@nomoreunder.org and mary@nomoreunder.org, both Admin. You can edit one of these rows to your own email, or add your own row.
 2. Open your Railway address and click **Sign in with Google**.
 3. Go to **Users and roles > Add a person** and add the team. Each new person gets a welcome email.
 4. Check the welcome email arrived. If not, see "When emails stop" in [docs/admin-runbook.md](docs/admin-runbook.md).
@@ -309,7 +310,7 @@ Then work through [docs/security/production-checklist.md](docs/security/producti
 
 ### Step 14: Calendar sync (optional)
 
-The personal calendar feed works as soon as the app is live. For the shared calendar instead, follow "Google Calendar sync (Airtable automations)" in [docs/admin-runbook.md](docs/admin-runbook.md). Do not use both for the same people.
+The personal calendar feed works as soon as the app is live, with nothing to set up. The shared calendar needs the two Airtable automations ("Create calendar event" and "Update calendar event") built first, from "Google Calendar sync (Airtable automations)" in [docs/admin-runbook.md](docs/admin-runbook.md). Do not use both for the same people.
 
 ## Environment variables
 

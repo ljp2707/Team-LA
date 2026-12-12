@@ -38,8 +38,6 @@ See docs/decisions.md for the full list of decisions.
 - **Steps: Retired** is an existing checkbox. A ticked step counts as retired.
 - **Links: Created** and **Reminders** created times come from Airtable's own record
   creation time, because the metadata API cannot create "created time" fields.
-- The tables "Templates - >", "Programs - >" and "WIP - >" are empty dividers and
-  are not used.
 """
 
 
