@@ -31,7 +31,7 @@ On a laptop these live in the `.env` file in the top folder. On Railway they liv
 | `AIRTABLE_BASE_ID` | The base, starting with `app` | |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | The Google sign in client | The Web application client (README, step 7). Web service only |
 | `ALLOWED_EMAIL_DOMAIN` | Limit sign in to one email domain | Leave blank. The Users table decides who gets in. |
-| `BOOTSTRAP_ADMIN_EMAILS` | Not used by NMU | Leave unset. The first admin is added to the Users table by hand (README, step 13); see `docs/development.md` |
+| `BOOTSTRAP_ADMIN_EMAILS` | Not used by NMU | Leave unset. The first admin is added to the Users table by hand (README, step 13): edit one of the handoff base's two Admin rows (catalina@nomoreunder.org, mary@nomoreunder.org) or add your own. See `docs/development.md` |
 | `DEV_ALLOW_VIEW_SWITCH` | Lets anyone switch to admin view | `false` in production |
 | `DEV_LOGIN_EMAIL` | Skips Google on a laptop | Never set on Railway. The app refuses to start with it in production. |
 | `GMAIL_SENDER` | The address emails come from | Must be the account that authorized Gmail |
